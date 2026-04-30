@@ -1,0 +1,26 @@
+{
+  "name": "双人沙发",
+  "description": "默认双人位电动功能沙发",
+  "scale": 3,
+  "position": [0, 0.2, 0],
+  "camera": {
+    "position": [4, 2.5, 6],
+    "fov": 40
+  },
+  "nodes": {
+    "backrest_left": "backrest_left",
+    "backrest_right": "backrest_right",
+    "legrest_left": "legrest_left",
+    "legrest_right": "legrest_right",
+    "seat_left": "seat_left",
+    "seat_right": "seat_right",
+    "armrest_left": "armrest_left",
+    "armrest_right": "armrest_right",
+    "back_panel_left": "back_panel_left",
+    "back_panel_right": "back_panel_right"
+  },
+  "seatConfig": {
+    "headAngleRange": [0, 60],
+    "legAngleRange": [0, 90]
+  }
+}
