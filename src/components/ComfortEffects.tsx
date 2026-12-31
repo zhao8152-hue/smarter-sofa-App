@@ -1,6 +1,9 @@
 import { seatList } from '../control';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { AppState } from '../types';
+import ventilation from '../assets/comfort/airflow.webp?inline';
+import heating from '../assets/comfort/warmth.webp?inline';
+import massage from '../assets/comfort/pressure.webp?inline';
 import {
   hasComfort,
   paintSeat,
@@ -14,6 +17,7 @@ import {
 } from '../lib/comfortEffects';
 
 type Props = { state: AppState; projection?: Projection };
+const previews = { ventilation, heating, massage };
 
 // One transparent, non-interactive layer. The sofa's WebGL canvas remains
 // demand-driven even when both seats have multiple running functions.
@@ -21,6 +25,7 @@ export default function ComfortEffects({ state, projection }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const latest = useRef(state);
   const images = useRef<Sheets>({});
+  const quick = useRef<Sheets>({});
   const phases = useRef<Phase[]>(
     [0, 1, 2, 3].map(() => ({ ventilation: 0.29, heating: 0.35, massage: 0.41 })),
   );
@@ -33,9 +38,12 @@ export default function ComfortEffects({ state, projection }: Props) {
     const el = canvas.current;
     if (!active || !el) {
       images.current = {};
+      quick.current = {};
       return;
     }
-    const sheets = images.current;
+    const full = images.current;
+    const small = quick.current;
+    const sheets: Sheets = {};
     const context = el.getContext('2d');
     if (!context) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -77,17 +85,33 @@ export default function ComfortEffects({ state, projection }: Props) {
       draw(last);
       if (!reduced.matches) id = requestAnimationFrame(step);
     }
-    // Load only active sequences. A level change reuses the decoded image
-    // and current phase, and switching the last seat off releases the sheet.
+    // Play the inline strip during the download or if it fails. Both versions
+    // share the same phase so switching to full resolution needs no second tap.
     for (const key of effects) {
       if (!seatList(latest.current).some((s) => s[key])) {
-        delete sheets[key];
+        delete full[key];
+        delete small[key];
         continue;
       }
-      const img = sheets[key] ?? new Image();
-      img.onload = sync;
-      if (!sheets[key]) {
+      const img = full[key] ?? new Image();
+      if (img.complete && img.naturalWidth) {
         sheets[key] = img;
+        continue;
+      }
+      const strip = small[key] ?? new Image();
+      sheets[key] = strip;
+      strip.onload = sync;
+      if (!small[key]) {
+        small[key] = strip;
+        strip.dataset.preview = 'true';
+        strip.src = previews[key];
+      }
+      img.onload = () => {
+        sheets[key] = img;
+        sync();
+      };
+      if (!full[key] || img.complete) {
+        full[key] = img;
         img.decoding = 'async';
         img.src = sprites[key].src;
       }
@@ -115,7 +139,7 @@ export default function ComfortEffects({ state, projection }: Props) {
     return () => {
       cancelAnimationFrame(id);
       if (projection) projection.refresh = undefined;
-      for (const img of Object.values(sheets)) if (img) img.onload = null;
+      for (const img of [...Object.values(full), ...Object.values(small)]) if (img) img.onload = null;
       visibility.disconnect();
       resize.disconnect();
       document.removeEventListener('visibilitychange', sync);

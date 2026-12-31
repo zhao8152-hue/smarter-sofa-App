@@ -2,15 +2,16 @@
 
 基于 React + Three.js 的智能电动功能沙发控制界面，支持 3D 模型交互、角度调节、音乐播放、氛围灯等功能。
 
-[手机打开在线体验版](https://zhao8152-hue.github.io/smarter-sofa-App/)
+[手机打开用户版](https://zhao8152-hue.github.io/smarter-sofa-App/) · [打开 Sofa Studio](https://zhao8152-hue.github.io/smarter-sofa-App/studio/)
 
-推送到 `main` 后，GitHub Actions 自动运行类型检查、测试和构建，再将 `dist/` 发布到 GitHub Pages。也可在 [Actions](https://github.com/zhao8152-hue/smarter-sofa-App/actions/workflows/pages.yml) 手动重新发布。线上仅提供用户版。
+推送到 `main` 后，GitHub Actions 自动运行类型检查、测试和 `npm run build:pages`，将 `build/pages/` 发布到 GitHub Pages。也可在 [Actions](https://github.com/zhao8152-hue/smarter-sofa-App/actions/workflows/pages.yml) 手动重新发布。两个网址均为公开页面。用户版独立加载，Studio 位于 `studio/`，导入的模型在浏览器本地处理，保存到本地型号库不会更新线上用户版。
 
 ## 新版使用说明
 
 这是本地交互演示。连接、座椅、按摩、加热、通风、氛围灯、语音联动与 OTA 均为模拟，音频使用本机文件。完整操作流程、模型说明与硬件对接事项见 [设计与真机接入](./设计与真机接入.md)。
 
 - 快速体验可在网页地址后加 `?view=lighting&phone=1` 或 `?view=settings`。在沙发控制页点击右上角麦克风即可体验模拟语音。使用 Playwright CLI 可运行 `tests/living.playwright.js` 检查取色、播放列表、头像、模拟语音和 OTA，测试使用静音文件。
+- 点按关闭中的通风、加热或按摩卡片，即以 1 档启动并展开档位。展开已有档位的卡片会保留原设置，点「关闭」可停用。网络较慢时会先播放内置的轻量动画。
 - `npm run lint` 校验类型，`npm test` 运行座椅逻辑回归测试。
 - `npm run package` 生成 `release/SofaApp.html`、手机视图、舒适动效预览和独立的 `release/SofaStudio.html`。交付文件统一放在项目的 `release/`，再次构建时使用相同文件名。
 - `npm run model` 导出 `release/Cognac-Duo.glb`。`npm run trajectory` 生成 `release/腿托推杆轨迹.html`。

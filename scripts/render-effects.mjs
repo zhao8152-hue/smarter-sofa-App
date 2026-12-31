@@ -10,7 +10,9 @@ const sharp = require(
   }),
 );
 const target = new URL('../public/effects/', import.meta.url);
+const previews = new URL('../src/assets/comfort/', import.meta.url);
 mkdirSync(target, { recursive: true });
+mkdirSync(previews, { recursive: true });
 const { sin, cos, exp, sqrt, atan2, PI, max, min } = Math;
 const tau = PI * 2;
 const gauss = (x) => exp(-x * x);
@@ -139,7 +141,12 @@ function pressure(t) {
 
 // Render at 2x, downsample each premultiplied pixel. Leave clear gutters
 // so the runtime can bilinearly filter at arbitrary fractional scales.
-async function sheet(name, art, w, h, cols, rows) {
+async function sheet(name, art, w, h, cols, rows, preview = false) {
+  if (!preview) {
+    // Eight evenly spaced frames can animate immediately on a cold connection.
+    await sheet(name, art, w, h, cols, 1, true);
+    if (process.argv.includes('--previews')) return;
+  }
   const width = w * cols,
     height = h * rows;
   const data = Buffer.alloc(width * height * 4);
@@ -173,10 +180,12 @@ async function sheet(name, art, w, h, cols, rows) {
       }
     }
   }
-  const result = await sharp(data, { raw: { width, height, channels: 4 } })
-    .webp({ quality: 78, alphaQuality: 78, effort: 5, smartSubsample: true })
-    .toFile(fileURLToPath(new URL(name + '.webp', target)));
-  console.log(name, { width, height, frames: cols * rows, bytes: result.size });
+  const image = sharp(data, { raw: { width, height, channels: 4 } });
+  if (preview) image.resize(width / 4, height / 4);
+  const result = await image
+    .webp({ quality: preview ? 65 : 78, alphaQuality: preview ? 55 : 78, effort: 5, smartSubsample: true })
+    .toFile(fileURLToPath(new URL(name + '.webp', preview ? previews : target)));
+  console.log(name, { width: result.width, height: result.height, frames: cols * rows, bytes: result.size });
 }
 await sheet('airflow', airflow, 128, 208, 8, 6);
 await sheet('warmth', warmth, 256, 192, 8, 5);

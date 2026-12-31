@@ -55,7 +55,8 @@ function blit(
   vy: number,
   cushion = false,
 ) {
-  const { cols, rows } = sprites[key];
+  const { cols } = sprites[key];
+  const rows = image.dataset.preview ? 1 : sprites[key].rows;
   const frame = Math.floor((t % 1) * cols * rows);
   const w = image.naturalWidth / cols,
     h = image.naturalHeight / rows;

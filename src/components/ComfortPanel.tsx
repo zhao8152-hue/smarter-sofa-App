@@ -49,7 +49,12 @@ export function ComfortPanel({
             disabled={blocked}
             aria-expanded={open === key}
             data-on={v.some(Boolean)}
-            onClick={() => setOpen(open === key ? undefined : key)}
+            onClick={() => {
+              // Never overwrite an active level or a mixed pair of seats.
+              const start = v.every((level) => level === 0);
+              if (start) update({ [key]: 1 });
+              setOpen(start || open !== key ? key : undefined);
+            }}
           >
             <span className="tile-icon">
               <Icon size={23} />
@@ -90,7 +95,10 @@ export function ComfortPanel({
                 key={key}
                 disabled={blocked}
                 aria-pressed={levels.every((v) => v === n)}
-                onClick={() => update({ [open]: n })}
+                onClick={() => {
+                  update({ [open]: n });
+                  if (!n) setOpen(undefined);
+                }}
               >
                 {!!n && (
                   <span className="bars" aria-hidden>

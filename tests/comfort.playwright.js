@@ -22,7 +22,7 @@ async (page) => {
           if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > image.naturalWidth || y + h > image.naturalHeight)
             throw Error('atlas bounds')
           probe.cells.add([image.naturalWidth, image.naturalHeight, x, y].join('/'))
-          probe.sources.add(image.src)
+          if (!image.dataset.preview) probe.sources.add(image.src)
           probe.draws++
           const m = this.getTransform()
           probe.position = [m.a, m.b, m.c, m.d, m.e, m.f]

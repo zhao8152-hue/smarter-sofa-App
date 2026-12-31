@@ -1,13 +1,11 @@
-// Produce separate, self-contained user and engineering HTML files.
-// Vite builds both entry points in memory and leaves the public web build alone.
+// Offline deliveries and Pages share the same self-contained client template.
 import { build } from 'vite';
-import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, readFileSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const release = path.join(root, 'release');
-mkdirSync(release, { recursive: true });
 const write = (name, html) => {
   writeFileSync(path.join(release, name), html);
   console.log(name, Math.round(Buffer.byteLength(html) / 1024) + ' KiB');
@@ -86,19 +84,50 @@ async function bundle(entry) {
   return html.replace('</body>', () => js + '</body>');
 }
 
+async function buildPages(client) {
+  // Keep the two module graphs separate. The normal dist/ build stays consumer-only.
+  const site = path.join(root, 'build/pages');
+  const studio = path.join(site, 'studio');
+  await build({ root, build: { outDir: site } });
+  await build({
+    root,
+    build: { outDir: studio, rollupOptions: { input: path.join(root, 'studio.html') } },
+  });
+  renameSync(path.join(studio, 'studio.html'), path.join(studio, 'index.html'));
+  for (const file of [
+    'models/sofa_recliner.glb',
+    'effects/airflow.webp',
+    'effects/warmth.webp',
+    'effects/pressure.webp',
+  ]) {
+    const dest = path.join(studio, file);
+    mkdirSync(path.dirname(dest), { recursive: true });
+    copyFileSync(path.join(root, 'public', file), dest);
+  }
+  copyFileSync(path.join(root, 'node_modules/meshoptimizer/LICENSE.md'), path.join(studio, 'meshoptimizer-LICENSE.txt'));
+  // clientFile() fetches this only when exporting a standalone user app.
+  mkdirSync(path.join(studio, 'release'), { recursive: true });
+  writeFileSync(path.join(studio, 'release/SofaApp.html'), client);
+}
+
 const client = await bundle('index.html');
-const editor = await bundle('studio.html');
-const template =
-  '<script id="client-template" type="application/json">' +
-  JSON.stringify(client).replaceAll('<', '\\u003c') +
-  '</script>';
-write('SofaApp.html', client);
-write('SofaApp-手机视图.html', client.replace('<html ', '<html data-view="phone" '));
-write(
-  'SofaApp-舒适动效预览.html',
-  client.replace('<html ', '<html data-view="phone" data-preview="comfort" '),
-);
-write(
-  'SofaStudio.html',
-  editor.replace('<body>', () => '<body>' + template),
-);
+if (process.argv.includes('--pages')) {
+  await buildPages(client);
+} else {
+  mkdirSync(release, { recursive: true });
+  const editor = await bundle('studio.html');
+  const template =
+    '<script id="client-template" type="application/json">' +
+    JSON.stringify(client).replaceAll('<', '\\u003c') +
+    '</script>';
+  write('SofaApp.html', client);
+  write('SofaApp-手机视图.html', client.replace('<html ', '<html data-view="phone" '));
+  write(
+    'SofaApp-舒适动效预览.html',
+    client.replace('<html ', '<html data-view="phone" data-preview="comfort" '),
+  );
+  write(
+    'SofaStudio.html',
+    editor.replace('<body>', () => '<body>' + template),
+  );
+}

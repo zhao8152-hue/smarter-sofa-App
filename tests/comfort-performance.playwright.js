@@ -190,7 +190,7 @@ async (page) => {
         const tile = p.locator('.tile.' + key)
         await tile.tap()
         await p.locator('.levels button').nth(level).tap()
-        await tile.tap()
+        if (level) await tile.tap()
       }
       await p.locator('.stage').evaluate((el) => el.scrollIntoView({ block: 'center' }))
       await p.waitForTimeout(950)
