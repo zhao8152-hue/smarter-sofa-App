@@ -14,7 +14,7 @@
     "model": "tsx scripts/export-model.ts",
     "effects": "node scripts/render-effects.mjs && node scripts/render-voice.mjs",
     "trajectory": "node scripts/trajectory.js",
-    "test": "tsx --test tests/control.test.ts tests/sofa.test.ts tests/models.test.ts tests/reduction.test.ts tests/split.test.ts",
+    "test": "tsx --test tests/control.test.ts tests/sofa.test.ts tests/models.test.ts tests/reduction.test.ts tests/split.test.ts tests/mechanics.test.ts",
     "test:split-fixture": "tsx tests/splitFixture.ts --make-split-fixture",
     "lint": "tsc --noEmit"
   },
@@ -32,6 +32,7 @@
     "react-dom": "^19.0.0",
     "tailwind-merge": "^3.5.0",
     "three": "^0.184.0",
+    "three-mesh-bvh": "0.8.3",
     "vite": "^6.2.0"
   },
   "devDependencies": {

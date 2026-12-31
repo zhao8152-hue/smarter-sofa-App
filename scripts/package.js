@@ -40,6 +40,8 @@ async function bundle(entry) {
       () =>
         '<meta name="meshoptimizer" content="MIT"><!--\n' +
         readFileSync(path.join(root, 'node_modules/meshoptimizer/LICENSE.md'), 'utf8') +
+        '\nthree-mesh-bvh\n' +
+        readFileSync(path.join(root,'node_modules/three-mesh-bvh/LICENSE'),'utf8') +
         '\n--></head>',
     );
     if (!code.includes('./models/sofa_recliner.glb')) throw Error('Missing editor sample');
@@ -105,6 +107,7 @@ async function buildPages(client) {
     copyFileSync(path.join(root, 'public', file), dest);
   }
   copyFileSync(path.join(root, 'node_modules/meshoptimizer/LICENSE.md'), path.join(studio, 'meshoptimizer-LICENSE.txt'));
+  copyFileSync(path.join(root,'node_modules/three-mesh-bvh/LICENSE'),path.join(studio,'three-mesh-bvh-LICENSE.txt'));
   // clientFile() fetches this only when exporting a standalone user app.
   mkdirSync(path.join(studio, 'release'), { recursive: true });
   writeFileSync(path.join(studio, 'release/SofaApp.html'), client);

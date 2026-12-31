@@ -1,3 +1,4 @@
+import { motion } from '../lib/linkage';
 import * as T from 'three';
 import { motors } from '../models';
 import type { Binding, Joint, ModelConfig, Point } from '../types';
@@ -156,6 +157,7 @@ export function problem(m: ModelConfig, rig: Rig) {
     }
     const used = new Set<string>(),
       chairs = new Set<string>();
+    const hardware: string[] = [];
     for (const [i, b] of m.seats.entries()) {
       const label = '座位 ' + (i + 1) + ' · ';
       if (!rig.nodes.has(b.seat) || (b.arm !== '' && !rig.nodes.has(b.arm)))
@@ -174,6 +176,29 @@ export function problem(m: ModelConfig, rig: Rig) {
           typeof j.reverse !== 'boolean'
         )
           return label + '检查' + keys[k] + '转轴';
+        if (j.direction !== undefined && (!coords(j.direction) || Math.hypot(...j.direction) < 1e-8))
+          return label + keys[k] + '定轴两点不能重合';
+        if (j.mechanism) {
+          const p = j.mechanism;
+          if (
+            !['direct', 'four'].includes(p.mode) ||
+            typeof p.retract !== 'boolean' ||
+            !ok(p.units, 0.001, 1e6) ||
+            ![p.e, p.f, ...(p.mode === 'four' ? [p.a, p.b, p.c, p.d] : [])].every(coords)
+          )
+            return label + keys[k] + '检查推杆安装点和单位';
+          if (m.drives[k]) {
+            if (p.nodes) {
+              const allowed = p.mode === 'four' ? ['input', 'follower', 'barrel', 'rod'] : ['barrel', 'rod'];
+              for (const [key, node] of Object.entries(p.nodes)) {
+                if (!allowed.includes(key) || !rig.nodes.has(node)) return label + '检查机构零件绑定';
+                hardware.push(node);
+              }
+            }
+            const issue = motion(j, m.drives[k].stroke).error;
+            if (issue) return label + keys[k] + ' · ' + issue;
+          }
+        }
         if (m.drives[k]) {
           if (used.has(j.node) || m.seats.some((x) => x.seat === j.node || x.arm === j.node))
             return label + keys[k] + '节点重复';
@@ -201,6 +226,23 @@ export function problem(m: ModelConfig, rig: Rig) {
           used.add(j.node);
         }
       }
+    }
+    const overlaps = (a: string, b: string) => {
+      let obj = rig.nodes.get(a);
+      while (obj) {
+        if (obj === rig.nodes.get(b)) return true;
+        obj = obj.parent;
+      }
+      return false;
+    };
+    for (const node of hardware) {
+      if (
+        [...used, ...m.seats.flatMap((s) => [s.seat, s.arm]).filter(Boolean)].some(
+          (id) => overlaps(id, node) || overlaps(node, id),
+        )
+      )
+        return '机构零件需绑定独立节点，检查 ' + node;
+      used.add(node);
     }
     return '';
   } catch {

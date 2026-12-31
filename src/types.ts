@@ -60,6 +60,19 @@ export const initialSeatState: SeatState = {
 
 export type Point = [number, number, number];
 export type Motor = 'headAngle' | 'legAngle' | 'neckAngle' | 'waistAngle';
+// Coordinates are in the original GLB rest frame. The actuator spans E–F.
+export type Mechanism = {
+  mode: 'direct' | 'four';
+  units: number; // millimetres per scene unit
+  retract: boolean;
+  e: Point;
+  f: Point;
+  a?: Point;
+  b?: Point;
+  c?: Point;
+  d?: Point;
+  nodes?: Partial<Record<'input' | 'follower' | 'barrel' | 'rod', string>>;
+};
 export type Joint = {
   node: string;
   pivot: Point;
@@ -67,6 +80,8 @@ export type Joint = {
   axis: 'x' | 'y' | 'z';
   reverse: boolean;
   travel: Point;
+  direction?: Point;
+  mechanism?: Mechanism;
 };
 export type Binding = {
   seat: string;

@@ -1,7 +1,8 @@
+import { axisOf, motion } from './linkage';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { motors } from '../models';
-import type { Binding, ModelConfig, Point, Drive } from '../types';
+import type { Binding, ModelConfig, Point, Drive, Joint } from '../types';
 import { range, type Pose } from '../control';
 
 export const axis = { x: new T.Vector3(1, 0, 0), y: new T.Vector3(0, 1, 0), z: new T.Vector3(0, 0, 1) };
@@ -19,11 +20,74 @@ export const keys = {
 export type Role = keyof typeof keys;
 
 // Interpolate the measured angles at zero, half and full actuator extension.
-export function fraction(d: Drive, u: number) {
+export function fraction(d: Drive, u: number, j?: Joint) {
+  const path = motion(j, d.stroke).path;
+  if (path) return path.fraction(u);
   return u <= 0.5 ? 2 * u * d.mid : d.mid + (2 * u - 1) * (1 - d.mid);
 }
-export function extension(d: Drive, f: number) {
+export function extension(d: Drive, f: number, j?: Joint) {
+  const path = motion(j, d.stroke).path;
+  if (path) return path.extension(f);
   return f <= d.mid ? (0.5 * f) / d.mid : 0.5 + (0.5 * (f - d.mid)) / (1 - d.mid);
+}
+// The Studio sweep and the rendered model use exactly the same rest-space delta.
+export function jointTransforms(j: Joint, drive: Drive, angle: number, span: number) {
+  const transforms = new Map<string, T.Matrix4>();
+  const p = j.mechanism;
+  const path = p && motion(j, drive.stroke).path;
+  if (!path || !p.nodes || !Object.values(p.nodes).some(Boolean)) {
+    transforms.set(j.node, jointDelta(j, drive, angle, span));
+    return transforms;
+  }
+  const sample = path.at(path.extension(angle / span));
+  transforms.set(j.node, sample.matrix);
+  // The two crank bodies rotate around fixed pins. Barrel and rod align
+  // with the actuator but stay anchored to opposite ends, without scaling.
+  const { input, follower, barrel, rod } = p.nodes;
+  const pins = sample.pins;
+  const n = axisOf(j);
+  const attach = (name: string, from: T.Vector3, to: T.Vector3, q: T.Quaternion) => {
+    if (name)
+      transforms.set(
+        name,
+        new T.Matrix4()
+          .makeRotationFromQuaternion(q)
+          .setPosition(to.clone().sub(from.clone().applyQuaternion(q))),
+      );
+  };
+  function crank(name: string, base: T.Vector3, start: Point, end: T.Vector3) {
+    if (!name) return;
+    const before = vector(start).sub(base).projectOnPlane(n);
+    const after = end.clone().sub(base).projectOnPlane(n);
+    const turn = Math.atan2(n.dot(before.clone().cross(after)), before.dot(after));
+    attach(name, base, base, new T.Quaternion().setFromAxisAngle(n, turn));
+  }
+  if (p.mode === 'four') {
+    crank(input, pins.a, p.c, pins.c);
+    crank(follower, pins.b, p.d, pins.d);
+  }
+  const q = new T.Quaternion().setFromUnitVectors(
+    vector(p.f).sub(pins.e).normalize(),
+    pins.f.clone().sub(pins.e).normalize(),
+  );
+  attach(barrel, pins.e, pins.e, q);
+  attach(rod, vector(p.f), pins.f, q);
+  return transforms;
+}
+export function jointDelta(j: Joint, drive: Drive, angle: number, span: number) {
+  if (j.mechanism) {
+    const path = motion(j, drive.stroke).path;
+    if (!path || angle === 0) return new T.Matrix4();
+    return path.at(path.extension(angle / span)).matrix;
+  }
+  const pivot = vector(j.pivot);
+  const shift = vector(j.travel).multiplyScalar(extension(drive, angle / span));
+  const axis = axisOf(j);
+  if (!axis.lengthSq()) return new T.Matrix4();
+  return new T.Matrix4()
+    .makeTranslation(shift.add(pivot))
+    .multiply(new T.Matrix4().makeRotationAxis(axis, T.MathUtils.degToRad(angle) * (j.reverse ? -1 : 1)))
+    .multiply(new T.Matrix4().makeTranslation(pivot.negate()));
 }
 export async function loadRig(bytes: ArrayBuffer) {
   return new Rig(await parseScene(bytes));
@@ -106,26 +170,12 @@ export class Rig {
         const j = b.joints[k],
           drive = model.drives[k];
         if (!j || !drive) continue;
-        const node = this.nodes.get(j.node),
-          r = this.rest.get(node);
-        if (!r) continue;
-        const [min, max] = range(model, k),
-          angle = poses[i][k] - min;
-        const pivot = vector(j.pivot),
-          shift = vector(j.travel).multiplyScalar(extension(drive, angle / (max - min)));
-        // Express the hinge delta in the rest parent's space. Nested joints inherit it once.
-        node.matrix
-          .copy(r.inv)
-          .multiply(new T.Matrix4().makeTranslation(shift.add(pivot)))
-          .multiply(
-            new T.Matrix4().makeRotationAxis(
-              axis[j.axis],
-              T.MathUtils.degToRad(angle) * (j.reverse ? -1 : 1),
-            ),
-          )
-          .multiply(new T.Matrix4().makeTranslation(pivot.negate()))
-          .multiply(r.parent)
-          .multiply(r.local);
+        const [min, max] = range(model, k);
+        for (const [id, delta] of jointTransforms(j, drive, poses[i][k] - min, max - min)) {
+          const node = this.nodes.get(id),
+            r = this.rest.get(node);
+          if (r) node.matrix.copy(r.inv).multiply(delta).multiply(r.parent).multiply(r.local);
+        }
       }
     });
     this.root.updateMatrixWorld(true);

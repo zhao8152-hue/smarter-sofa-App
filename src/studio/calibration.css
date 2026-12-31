@@ -1,0 +1,198 @@
+/* Coordinates are projected onto the GLB viewport every rendered frame. */
+.cal-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke-linecap: round;
+}
+.cal-axis,
+.cal-point,
+.cal-tip {
+  pointer-events: all;
+  cursor: pointer;
+  touch-action: none;
+}
+.cal-axis {
+  cursor: grab;
+}
+.cal-axis:active {
+  cursor: grabbing;
+}
+.cal-axis text {
+  font:
+    700 11px Arial,
+    sans-serif;
+  fill: #14171a;
+  text-anchor: middle;
+}
+.cal-tip {
+  fill: #8fd6ff;
+  stroke: #142b39;
+  stroke-width: 2;
+}
+.cal-spindle {
+  stroke: #a9dcff;
+  stroke-dasharray: 5 4;
+  stroke-width: 2;
+}
+.cal-contact {
+  stroke: #ff756b;
+  stroke-width: 3;
+  fill: #e6423340;
+}
+.cal-trace {
+  stroke: #ffe7b8;
+  stroke-width: 1.6;
+  stroke-dasharray: 3 4;
+  opacity: 0.85;
+  fill: none;
+}
+.cal-point circle {
+  fill: #171a1b;
+  stroke: #ffe0ab;
+  stroke-width: 2;
+}
+.cal-point text {
+  font:
+    600 11px Arial,
+    sans-serif;
+  stroke: #171a1b;
+  stroke-width: 3;
+  fill: #fff6de;
+  paint-order: stroke;
+}
+.studio .cal-modes button {
+  padding: 0 2px;
+}
+.cal-sketch {
+  background-color: #191b1d;
+  border: 1px solid #383b3e;
+  border-radius: 6px;
+  background-image: radial-gradient(#aab2bc24 0.8px, transparent 0.95px);
+  background-size: 13px 13px;
+  overflow: hidden;
+}
+.cal-sketch svg {
+  width: 100%;
+  max-height: 196px;
+  display: block;
+  stroke-linecap: round;
+}
+.cal-head,
+.cal-snap,
+.cal-readout,
+.cal-lengths,
+.cal-hits button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.cal-head {
+  font-size: 13px;
+  color: #e9e9ea;
+  margin-bottom: -8px;
+}
+.studio .cal-head button {
+  font-size: 12px;
+  color: #c3c6c8;
+  min-height: 28px;
+  padding: 0 4px;
+}
+.cal-lengths {
+  border-top: 1px solid #37393a;
+  font-size: 11px;
+  color: #c5c7cb;
+  padding: 8px 10px;
+  background: #212426;
+}
+.cal-readout {
+  font-size: 11px;
+  color: #b5b8bc;
+  font-variant-numeric: tabular-nums;
+  padding: 0 3px;
+}
+.cal-readout strong {
+  display: block;
+  font-size: 17px;
+  color: #f4f3ed;
+  font-weight: 500;
+  margin-top: 3px;
+}
+.cal-readout > div:first-child strong {
+  color: #80dfd2;
+}
+.cal-readout > div:last-child strong {
+  color: var(--gold);
+}
+.cal-error {
+  color: #ff9e8a;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.studio .cal-pins button {
+  min-width: 40%;
+}
+.studio .cal-snap select {
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+}
+.studio :is(.cal-snap button, .cal-scan, .cal-hits button) {
+  font-size: 12px;
+  background: #303337;
+  color: #e8eaec;
+}
+.studio .cal-snap button[aria-pressed='true'] {
+  color: #8be5d5;
+  background: #28443f;
+}
+.studio .cal-hits {
+  font-size: 12px;
+  color: #9bdbcf;
+}
+.studio .cal-hits button {
+  width: 100%;
+  margin-bottom: 5px;
+  justify-content: space-between;
+}
+.cal-hits span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-hits b {
+  white-space: nowrap;
+  color: #ffb779;
+  font-weight: 500;
+}
+.studio .cal-options button {
+  min-width: 38%;
+}
+.studio .cal-scan {
+  background: #334344;
+  color: #adede1;
+}
+.cal-binding {
+  font-size: 13px;
+  border-block: 1px solid #383a3e;
+  padding: 12px 0;
+  color: #dce0e3;
+}
+.cal-binding summary {
+  cursor: pointer;
+}
+.cal-binding[open] > * + * {
+  margin-top: 12px;
+}
+.cal-overlay[data-picking='true'] * {
+  pointer-events: none;
+}
+.studio .cal-options button {
+  min-width: 26%;
+  padding: 0 4px;
+}

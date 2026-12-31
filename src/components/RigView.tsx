@@ -127,12 +127,13 @@ function Runtime({
         if (!d || p[k] === seat[k]) continue;
         const [min, max] = range(c, k),
           span = max - min;
-        const a = extension(d, (p[k] - min) / span),
-          target = extension(d, (seat[k] - min) / span);
+        const joint = c.seats[i].joints[k];
+        const a = extension(d, (p[k] - min) / span, joint),
+          target = extension(d, (seat[k] - min) / span, joint);
         const delta = reduced || dragging ? 1 : (d.speed * Math.min(dt, 0.08)) / d.stroke;
         if (Math.abs(target - a) <= delta) p[k] = seat[k];
         else {
-          p[k] = min + fraction(d, a + Math.sign(target - a) * delta) * span;
+          p[k] = min + fraction(d, a + Math.sign(target - a) * delta, joint) * span;
           invalidate();
         }
       }

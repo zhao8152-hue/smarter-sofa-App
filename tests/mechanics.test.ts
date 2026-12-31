@@ -1,0 +1,173 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Vector3, CylinderGeometry, Matrix4, BoxGeometry, Group, Mesh } from 'three';
+import { sample } from '../src/studio/catalog';
+import { example, mirrorJoint } from '../src/studio/mechanics';
+import { motion } from '../src/lib/linkage';
+import { point, vector, fraction, extension, jointDelta, jointTransforms } from '../src/lib/rig';
+import { problem, profile, loadRig, Rig } from '../src/studio/binding';
+import { sweep } from '../src/studio/interference';
+import { rim } from '../src/studio/snap';
+import { preset } from '../src/control';
+const fixture = () => loadRig(Uint8Array.from(readFileSync('public/models/sofa_recliner.glb')).buffer);
+const near = (a: number, b: number, tol = 1e-7) => assert.ok(Math.abs(a - b) < tol, a + ' vs ' + b);
+function model() {
+  const m = structuredClone(sample);
+  for (const b of m.seats) {
+    const leg = b.joints.legAngle!,
+      back = b.joints.headAngle!;
+    leg.mechanism = example(leg, 'four', 160, 90);
+    back.mechanism = example(back, 'direct', 120, 60, 1000, false);
+  }
+  return m;
+}
+
+test('1001 poses preserve actuator distance, lengths, plate attachments and both drive mappings', () => {
+  const m = model();
+  for (const k of ['legAngle', 'headAngle'] as const) {
+    const j = m.seats[0].joints[k]!,
+      d = m.drives[k]!,
+      link = j.mechanism!;
+    const { path, error } = motion(j, d.stroke);
+    assert.ok(path, error);
+    const start = path.at(0);
+    const span = k === 'legAngle' ? 90 : 60;
+    near(path.angle, -span, 0.01);
+    for (let i = 0; i <= 1000; i++) {
+      const u = i / 1000,
+        s = path.at(u),
+        p = s.pins;
+      near(p.e!.distanceTo(p.f!) * link.units, start.length + u * d.stroke);
+      near(p.a!.distanceTo(p.f!), start.pins.a!.distanceTo(start.pins.f!));
+      const f = fraction(d, u, j);
+      near(extension(d, f, j), u);
+      const mat = jointDelta(j, d, f * span, span);
+      if (k === 'legAngle') {
+        for (const [a, b] of [
+          ['a', 'c'],
+          ['c', 'd'],
+          ['b', 'd'],
+          ['c', 'f'],
+        ] as const)
+          near(p[a]!.distanceTo(p[b]!), start.pins[a]!.distanceTo(start.pins[b]!));
+        for (const key of ['c', 'd'] as const)
+          near(vector(link[key]!).applyMatrix4(mat).distanceTo(p[key]!), 0);
+      } else near(vector(link.f).applyMatrix4(mat).distanceTo(p.f!), 0);
+    }
+  }
+});
+test('mirror preserves node identity and trajectory, reversing actuator recovers the original pose', () => {
+  const m = model();
+  const j = m.seats[0].joints.legAngle!,
+    other = m.seats[1].joints.legAngle!;
+  const mirrored = mirrorJoint(j, other, -0.005);
+  assert.equal(mirrored.node, other.node);
+  const path = motion(j, 160).path!,
+    opposite = motion(mirrored, 160).path!;
+  const end = path.at(1);
+  const reverse = structuredClone(j),
+    p = reverse.mechanism!;
+  for (const k of ['c', 'd', 'f'] as const) p[k] = point(end.pins[k]!);
+  p.retract = true;
+  const reversePath = motion(reverse, 160).path!;
+  for (const u of [0, 0.1, 0.25, 0.5, 0.75, 1]) {
+    const a = path.at(u),
+      b = opposite.at(u);
+    near(a.pins.d!.x + b.pins.d!.x, -0.01);
+    near(a.pins.d!.y, b.pins.d!.y);
+    near(a.pins.d!.z, b.pins.d!.z);
+    near(a.pins.f!.distanceTo(reversePath.at(1 - u).pins.f!), 0, 1e-5);
+  }
+});
+test('independent hardware nodes follow both arms and the two actuator ends without scaling', async () => {
+  const m = model(),
+    j = m.seats[0].joints.legAngle!,
+    d = m.drives.legAngle!,
+    pins = j.mechanism!;
+  pins.nodes = { input: 'AC', follower: 'BD', barrel: 'body', rod: 'shaft' };
+  const path = motion(j, 160).path!;
+  for (const u of [0, 0.15, 0.5, 0.88, 1]) {
+    const transforms = jointTransforms(j, d, path.fraction(u) * 90, 90);
+    const target = path.at(u).pins;
+    for (const [node, p] of [
+      ['AC', 'a'],
+      ['AC', 'c'],
+      ['AC', 'f'],
+      ['BD', 'b'],
+      ['BD', 'd'],
+      ['body', 'e'],
+      ['shaft', 'f'],
+    ] as const) {
+      const mat = transforms.get(node)!;
+      near(mat.determinant(), 1);
+      near(vector(pins[p]!).applyMatrix4(mat).distanceTo(target[p]!), 0);
+    }
+  }
+  const rig = await fixture();
+  pins.nodes = { rod: j.node };
+  assert.match(problem(m, rig), /独立节点/);
+  rig.dispose();
+});
+test('saved and exported profile reproduces runtime poses and rejects impossible setups', async () => {
+  const rig = await fixture(),
+    m = model();
+  try {
+    assert.equal(problem(m, rig), '');
+    const saved = JSON.parse(JSON.stringify(profile(m)));
+    assert.equal(problem(saved, rig), '');
+    const poses = m.seats.map(() => preset(m, 'welcome'));
+    const j = m.seats[0].joints.legAngle!,
+      d = m.drives.legAngle!;
+    const path = motion(j, 160).path!;
+    for (const u of [0, 0.5, 1]) {
+      poses[0].legAngle = 90 * fraction(d, u, j);
+      rig.pose(saved, poses, 0.1);
+      const got = vector(j.grip).applyMatrix4(rig.matrix(j.node));
+      const expected = vector(j.grip).applyMatrix4(path.at(u).matrix).applyMatrix4(rig.offset.matrixWorld);
+      near(got.distanceTo(expected), 0);
+    }
+    d.stroke = 950;
+    assert.match(problem(m, rig), /行程/);
+    d.stroke = 160;
+    j.mechanism!.e = j.mechanism!.a!;
+    assert.match(problem(m, rig), /死点/);
+    j.mechanism = undefined;
+    j.direction = [0, 0, 0];
+    assert.match(problem(m, rig), /重合/);
+    j.direction = [1, 2, 3];
+    j.travel = [0, 0, 0];
+    const p = vector(j.direction).add(vector(j.pivot));
+    near(p.distanceTo(p.clone().applyMatrix4(jointDelta(j, d, 50, 90))), 0);
+  } finally {
+    rig.dispose();
+  }
+});
+test('rim recognition and triangle contact sweep do not mutate live GLB indices', () => {
+  const g = new CylinderGeometry(1, 1, 2, 32, 1, true);
+  const center = rim(g, new Matrix4().makeTranslation(1, 3, 5), 0);
+  assert.ok(center);
+  near(center.distanceTo(new Vector3(1, 4, 5)), 0, 1e-5);
+  const scene = new Group();
+  const a = new Mesh(new BoxGeometry(1, 1, 1)),
+    b = new Mesh(new BoxGeometry(1, 1, 1));
+  b.position.x = 2;
+  a.name = 'leg';
+  b.name = 'arm';
+  scene.add(a, b);
+  const rig = new Rig(scene);
+  rig.surfaces.set(a, '0:0');
+  rig.surfaces.set(b, '1:0');
+  const indices = a.geometry.index!.array.slice();
+  const j = structuredClone(sample.seats[0].joints.legAngle!);
+  j.mechanism = undefined;
+  j.node = 'leg';
+  j.pivot = [0, 0, 0];
+  j.travel = [2, 0, 0];
+  const checks = Array.from(sweep(rig, j, { stroke: 100, mid: 0.5, speed: 50 }, 90));
+  const last = checks.at(-1)!;
+  assert.equal(last.hits[0].name, 'arm');
+  assert.ok(last.hits[0].u >= 0.5 && last.hits[0].u <= 0.525);
+  assert.deepEqual(indices, a.geometry.index!.array);
+  rig.dispose();
+});

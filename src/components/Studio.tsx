@@ -1,3 +1,4 @@
+import { useCalibration, marks, type Mark, type Marker, type Diagram } from '../studio/Calibration';
 import { StudioMark, Axes, Ground, Selection, PartSymbol } from '../studio/Viewport';
 import { Dialog } from './UI';
 import {
@@ -54,12 +55,9 @@ const tabs = [
   ['模型减面', MeshIcon],
   ['模型拆面', Scissors],
 ] as const;
-const marks = { pivot: '转轴', grip: '白点', top: '背部上沿', lumbar: '腰部', cushion: '坐垫中心' };
-type Mark = keyof typeof marks;
 const features = { ventilation: '通风', heating: '加热', massage: '按摩' };
 const pos = (m: ModelConfig, index: number, role: Role) =>
   role === 'arm' || role === 'seat' ? m.seats[index][role] : m.seats[index].joints[role]?.node;
-type Marker = { point: Point; node: string; kind: Mark };
 type Surface = {
   tag: React.RefObject<HTMLDivElement>;
   grid: boolean;
@@ -73,6 +71,8 @@ type Surface = {
   motor: Motor;
   u: number;
   marker?: Marker;
+  diagram?: Diagram;
+  capture?: ReturnType<typeof useCalibration>['capture'];
   pick?: (id: string) => void;
   pickSource?: (mesh: number) => void;
   projection: Projection;
@@ -92,6 +92,8 @@ function Preview({
   motor,
   u,
   marker,
+  capture,
+  diagram,
   pick,
   pickSource,
   projection,
@@ -101,7 +103,7 @@ function Preview({
   const { invalidate, camera, size, gl } = useThree();
   // Resolve hits against the active rig after imports, undo and repeated splits.
   useLayoutEffect(() => {
-    if (!pick && !pickSource) return;
+    if (!capture && !pick && !pickSource) return;
     const canvas = gl.domElement,
       ray = new T.Raycaster();
     const surfaces = [...rig.surfaces.keys()];
@@ -115,7 +117,12 @@ function Preview({
         ),
         camera,
       );
-      const mesh = ray.intersectObjects(surfaces, false)[0]?.object as T.Mesh | undefined;
+      const hit = ray.intersectObjects(surfaces, false).find((hit) => {
+        for (let obj = hit.object; obj; obj = obj.parent) if (!obj.visible) return false;
+        return true;
+      });
+      if (capture) return capture(hit, camera, rect.width, rect.height);
+      const mesh = hit?.object as T.Mesh | undefined;
       if (!mesh) return;
       const key = rig.surfaces.get(mesh);
       if (pickSource && key) {
@@ -127,7 +134,7 @@ function Preview({
     }
     canvas.addEventListener('pointerdown', hit);
     return () => canvas.removeEventListener('pointerdown', hit);
-  }, [camera, gl, rig, pickSource, pick]);
+  }, [camera, gl, rig, pickSource, pick, capture]);
 
   useLayoutEffect(() => {
     invalidate();
@@ -135,17 +142,19 @@ function Preview({
   useFrame(() => {
     const poses = m.seats.map(() => preset(m, 'welcome'));
     const [min, max] = range(m, motor);
-    if (m.drives[motor]) poses[index][motor] = min + (max - min) * fraction(m.drives[motor], u);
+    if (m.drives[motor])
+      poses[index][motor] = min + (max - min) * fraction(m.drives[motor], u, m.seats[index].joints[motor]);
     rig.pose(m, poses, yaw);
     projection.zones = m.seats.map((b) => rig.zones(camera, b));
     projection.refresh?.();
     if (!marker || !pin.current) return;
     const { point: p, node } = marker;
     const mat = rig.matrix(node);
-    const world = vector(p).applyMatrix4(mat),
+    const world = vector(marker.display ?? p).applyMatrix4(mat),
       v = world.clone().project(camera);
     const x = ((1 + v.x) * size.width) / 2,
       y = ((1 - v.y) * size.height) / 2;
+    diagram?.(camera, size.width, size.height, mat, world);
     pin.current.style.left = x + 'px';
     pin.current.style.top = y + 'px';
     const plane = new T.Plane().setFromNormalAndCoplanarPoint(
@@ -338,7 +347,10 @@ export default function Studio({
   const bind = (v: Binding) => patch({ seats: m.seats.map((s, i) => (i === index ? v : s)) });
   const changeJoint = (v: Partial<Joint>) =>
     bind({ ...b, joints: { ...b.joints, [motor]: { ...joint, ...v } } });
-  const changeDrive = (v: Partial<typeof d>) => patch({ drives: { ...m.drives, [motor]: { ...d, ...v } } });
+  const changeDrive = (v: Partial<typeof d>) => {
+    stop();
+    patch({ drives: { ...m.drives, [motor]: { ...d, ...v } } });
+  };
   const changeRange = (pair: [number, number]) =>
     patch({ seatConfig: { ...m.seatConfig, [motor + 'Range']: pair } });
   function stop() {
@@ -431,16 +443,23 @@ export default function Studio({
       wait(false);
     }
   }
-  const marker: Marker | undefined =
-    tab !== 1
-      ? undefined
-      : mark === 'pivot' || mark === 'grip'
-        ? joint && { point: joint[mark], node: joint.node, kind: mark }
-        : { point: b[mark], node: mark === 'cushion' ? b.seat : b.joints.headAngle?.node, kind: mark };
-  function move(p: Point) {
-    if (mark === 'pivot' || mark === 'grip') changeJoint({ [mark]: p });
-    else bind({ ...b, [mark]: p });
-  }
+  const cal = useCalibration({
+    m,
+    rig,
+    index,
+    motor,
+    mark,
+    u,
+    active: tab === 1 && !focusView,
+    stop,
+    place,
+    change: changeJoint,
+    patch,
+    seek,
+    side: () => turn(-Math.PI / 2),
+    say,
+  });
+  const { marker, move } = cal;
   const test = useMemo(() => {
     const state = createState(m);
     seatList(state).forEach((seat, i) => {
@@ -449,8 +468,8 @@ export default function Studio({
     });
     return state;
   }, [m, index, fx]);
-  const angle = d ? limits[0] + fraction(d, u) * (limits[1] - limits[0]) : 0;
-  const showFx = tab === 2 || (tab === 1 && mark !== 'pivot' && mark !== 'grip');
+  const angle = d ? limits[0] + fraction(d, u, joint) * (limits[1] - limits[0]) : 0;
+  const showFx = tab === 2 || (tab === 1 && cal.fx);
   function pick(id: string) {
     if (pos(m, index, role) !== id) bind(rig.bind(b, role, id));
   }
@@ -461,6 +480,7 @@ export default function Studio({
   function changeTab(i: number) {
     if (frozen || (pending && i !== 3)) return;
     stop();
+    place('pivot');
     page(i);
   }
   useLayoutEffect(() => {
@@ -622,6 +642,8 @@ export default function Studio({
                   >
                     <Preview
                       tag={tag}
+                      capture={cal.capture}
+                      diagram={cal.diagram}
                       grid={grid}
                       {...{ m, index, yaw, motor, u, marker, drag, pin, projection }}
                       rig={reduced.visible}
@@ -641,9 +663,15 @@ export default function Studio({
                 </div>
               )}
               {showFx && rig && <ComfortEffects state={test} projection={projection} />}
+              {cal.overlayView}
               {!focusView && marker && (
                 <button
                   ref={pin}
+                  style={
+                    cal.picking || (u > 0 && joint?.mechanism)
+                      ? { pointerEvents: 'none', opacity: 0 }
+                      : undefined
+                  }
                   className={'st-pin ' + mark}
                   aria-label={'拖动' + marks[mark]}
                   onPointerDown={(e) => {
@@ -705,6 +733,7 @@ export default function Studio({
               aria-label="预览部件"
               value={motor}
               onChange={(e) => {
+                place('pivot');
                 focus(e.target.value as Motor);
                 stop();
               }}
@@ -740,7 +769,8 @@ export default function Studio({
               />
             </div>
             <b>
-              {Math.round(angle)}° <small>{Math.round(u * (d?.stroke || 0))} mm</small>
+              {Math.round(cal.sample ? Math.abs(cal.sample.angle) : angle)}°{' '}
+              <small>{Math.round(u * (d?.stroke || 0))} mm</small>
             </b>
             <button aria-label="复位" title="行程复位" onClick={stop}>
               <RotateCcw size={16} />
@@ -797,6 +827,7 @@ export default function Studio({
                     aria-pressed={i === index}
                     onClick={() => {
                       select(i);
+                      place('pivot');
                       stop();
                     }}
                   >
@@ -932,22 +963,7 @@ export default function Studio({
                         </button>
                       ))}
                   </div>
-                  <h2>定位标记</h2>
-                  <div className="st-roles">
-                    {(Object.keys(marks) as Mark[]).map((k) => (
-                      <button
-                        key={k}
-                        aria-pressed={mark === k}
-                        onClick={() => {
-                          place(k);
-                          stop();
-                        }}
-                      >
-                        {marks[k]}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="st-hint">拖动标记或输入坐标。调整时将复位到起始姿态。</p>
+                  {cal.tools}
                   {marker && (
                     <XYZ
                       p={marker.point}
@@ -971,14 +987,33 @@ export default function Studio({
                     joint &&
                     d && (
                       <>
-                        <h2>转动与平移</h2>
+                        <h2>轴线与驱动</h2>
                         <div className="st-fields">
                           <label>
                             旋转轴
                             <select
-                              value={joint.axis}
-                              onChange={(e) => changeJoint({ axis: e.target.value as Joint['axis'] })}
+                              aria-label="旋转轴"
+                              value={joint.direction ? 'custom' : joint.axis}
+                              onChange={(e) => {
+                                stop();
+                                if (e.target.value === 'custom') {
+                                  place('axisEnd');
+                                  changeJoint({
+                                    direction: point(
+                                      new T.Vector3().setComponent(
+                                        'xyz'.indexOf(joint.axis),
+                                        rig.size.y * 0.23,
+                                      ),
+                                    ),
+                                  });
+                                } else
+                                  changeJoint({
+                                    axis: e.target.value as Joint['axis'],
+                                    direction: undefined,
+                                  });
+                              }}
                             >
+                              <option value="custom">两点定轴</option>
                               {['x', 'y', 'z'].map((k) => (
                                 <option key={k} value={k}>
                                   {k.toUpperCase()} 轴
@@ -989,17 +1024,41 @@ export default function Studio({
                           <label>
                             方向
                             <select
-                              value={Number(joint.reverse)}
-                              onChange={(e) => changeJoint({ reverse: !!+e.target.value })}
+                              value={Number(joint.mechanism ? joint.mechanism.retract : joint.reverse)}
+                              onChange={(e) => {
+                                stop();
+                                if (joint.mechanism) cal.refine({ retract: !!+e.target.value });
+                                else changeJoint({ reverse: !!+e.target.value });
+                              }}
                             >
-                              <option value="0">正向</option>
-                              <option value="1">反向</option>
+                              <option value="0">{joint.mechanism ? '伸出' : '正向'}</option>
+                              <option value="1">{joint.mechanism ? '缩回' : '反向'}</option>
                             </select>
                           </label>
                         </div>
-                        <small>全行程位移</small>
-                        <XYZ p={joint.travel} set={(travel) => changeJoint({ travel })} />
+                        {joint.mechanism ? (
+                          <div className="st-fields">
+                            <Numeric
+                              label="模型单位 · mm / 单位"
+                              n={joint.mechanism.units}
+                              min={0.001}
+                              step={1}
+                              change={(units) => cal.refine({ units })}
+                            />
+                          </div>
+                        ) : (
+                          <>
+                            <small>全行程位移</small>
+                            <XYZ p={joint.travel} set={(travel) => changeJoint({ travel })} />
+                          </>
+                        )}
                         <h2>推杆参数 · 各座共用</h2>
+                        {joint.mechanism && (
+                          <p className="st-hint">
+                            起始与终点为 APP 指令刻度。实际转角由安装点和行程决定。模型以米为单位时填
+                            1000，毫米填 1。
+                          </p>
+                        )}
                         <div className="st-fields">
                           <Numeric
                             label="起始 °"
@@ -1031,14 +1090,17 @@ export default function Studio({
                             max={500}
                             change={(speed) => changeDrive({ speed })}
                           />
-                          <Numeric
-                            label="半程角度 %"
-                            n={Math.round(d.mid * 100)}
-                            min={5}
-                            max={95}
-                            change={(n) => changeDrive({ mid: n / 100 })}
-                          />
+                          {!joint.mechanism && (
+                            <Numeric
+                              label="半程角度 %"
+                              n={Math.round(d.mid * 100)}
+                              min={5}
+                              max={95}
+                              change={(n) => changeDrive({ mid: n / 100 })}
+                            />
+                          )}
                         </div>
+                        {cal.extras}
                       </>
                     )
                   )}
