@@ -2,6 +2,10 @@
 
 基于 React + Three.js 的智能电动功能沙发控制界面，支持 3D 模型交互、角度调节、音乐播放、氛围灯等功能。
 
+[手机打开在线体验版](https://zhao8152-hue.github.io/smarter-sofa-App/)
+
+推送到 `main` 后，GitHub Actions 自动运行类型检查、测试和构建，再将 `dist/` 发布到 GitHub Pages。也可在 [Actions](https://github.com/zhao8152-hue/smarter-sofa-App/actions/workflows/pages.yml) 手动重新发布。线上仅提供用户版。
+
 ## 新版使用说明
 
 这是本地交互演示。连接、座椅、按摩、加热、通风、氛围灯、语音联动与 OTA 均为模拟，音频使用本机文件。完整操作流程、模型说明与硬件对接事项见 [设计与真机接入](./设计与真机接入.md)。
