@@ -1,0 +1,78 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<link rel="icon" href="data:,"><title>腿托与推杆 · Smarter Sofa</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f5f0;color:#302a25;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}main{width:min(92%,860px);margin:clamp(16px,4vh,50px) auto}h1{margin:0;font-size:clamp(21px,4vw,30px)}p{margin:6px 0 16px;color:#796c63;font-size:14px}header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}small{color:#95502f;background:#f9e7d8;padding:4px 12px;border-radius:40px;white-space:nowrap}article{background:white;border:1px solid #eae3d9;border-radius:24px;overflow:hidden;box-shadow:0 8px 25px #533c2310}svg{width:100%;display:block;background:linear-gradient(#fff,#f8f3ed)}.stats{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;gap:1px;background:#ebe5df;border-block:1px solid #ebe5df}.stats div{background:white;padding:14px 2px;color:#71655b;font-size:13px}.stats b{font-size:clamp(20px,4vw,30px);display:block;color:#35291f;font-variant-numeric:tabular-nums}.stats div:first-child b{color:#b35828}section{padding:22px 5% 12px}input{accent-color:#b85b2d;flex:1;min-width:0;height:34px;cursor:pointer}button{padding:10px 16px;border:1px solid #e7ddd3;background:#fff;color:inherit;border-radius:12px;cursor:pointer}#play{color:white;background:#b6582b;border:none;min-width:90px}footer{padding:2px 5% 20px}footer button{flex:1}footer button.on{background:#fff1e6;color:#a64719;border-color:#d78c68}aside{margin:16px 6px;color:#6d635a;font-size:13px}svg text{font-size:22px;fill:#5d4b3f}svg path,svg line{stroke-linecap:round;stroke-linejoin:round}@media(max-width:500px){svg text{font-size:26px}button{padding:9px}footer{gap:5px}.stats div{font-size:11px}#play{min-width:72px}}
+</style></head><body><main>
+<header><h1>腿托怎样展开</h1><small>单轴直推示意</small></header>
+<p>拖动滑杆改变推杆行程，观察腿托末端的弧线。A 和 O 固定，B 随腿托运动。</p>
+<article>
+<svg viewBox="0 0 920 535" aria-label="座架侧视图，A 为机架固定销，O 为腿托转轴，B 为活动销">
+<defs>
+<linearGradient id="pad" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#97512c"/><stop offset=".74" stop-color="#c67442"/><stop offset="1" stop-color="#e69f69"/></linearGradient>
+<linearGradient id="seat" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#e6aa78"/><stop offset="1" stop-color="#b06436"/></linearGradient>
+</defs>
+<path d="M32 503H478" stroke="#cabfb4" stroke-width="4"/>
+<path d="M62 475V165H476V475Z" fill="#ede6dc" stroke="#c8b9a7" stroke-width="3"/>
+<path d="M90 300L457 87M62 475L457 87" stroke="#d7cbbc" stroke-width="12"/>
+<path d="M50 58Q64 27 128 30L416 34Q493 35 496 93Q496 136 452 144H50Z" fill="url(#seat)" stroke="#9d5e33" stroke-width="2"/>
+<path id="path" stroke="#ae7141" stroke-width="3" stroke-dasharray="6 10" fill="none"/>
+<path id="jointPath" stroke="#487672" stroke-width="3" stroke-dasharray="4 7" fill="none"/>
+<g id="padGroup">
+<path d="M0 8Q0 -8 23 -14L70 -14Q99 -14 99 25L98 302Q97 356 60 361Q15 362 8 318Z" transform="translate(-48 -37)" fill="url(#pad)" stroke="#99542b" stroke-width="2.5"/>
+<path d="M-42 25H41" stroke="#f3cc9f" stroke-dasharray="5 4" stroke-width="2"/>
+</g>
+<path id="bracket" stroke="#784225" stroke-width="15" fill="none"/>
+<line id="rod" stroke="#57978f" stroke-width="17"/>
+<line id="housing" stroke="#284844" stroke-width="32"/>
+<g fill="#fff" stroke="#254b43" stroke-width="6"><circle id="a" r="10"/><circle id="b" r="10"/><circle id="o" r="11" cx="457" cy="87"/></g>
+<g font-weight="600"><text x="58" y="349">A 固定销</text><text x="394" y="64" style="fill:white">转轴 O</text><text id="label">B</text></g>
+<text x="185" y="407">推杆筒体</text>
+<line fill="none" stroke="#796758" stroke-width="2" id="guide"/>
+<text x="580" y="490">腿托末端轨迹</text>
+</svg>
+<div class="stats"><div>推杆伸出量 · mm<b id="length"></b></div><div>两销间距 · mm<b id="distance"></b></div><div>腿托角度<b id="angle"></b></div></div>
+<section><button id="play">慢速播放</button><input id="travel" type="range" aria-label="推杆伸出量" min="0" step="any"/></section>
+<footer><button data-a="0">收起</button><button data-a="30">30°</button><button data-a="45">45°</button><button data-a="60">60°</button><button data-a="90">展开</button></footer>
+</article>
+<aside>示意图和 App 使用同一套行程与角度换算。图中省略了安装支架和遮挡，软包为示意轮廓。尺寸为演示假设，不用于推杆选型、受力分析或真机控制。</aside>
+</main>
+<script type="module">
+/* KINEMATICS */
+const el=id=>document.getElementById(id);
+const slider=el('travel');
+slider.max=maxStroke;
+const A=[framePin.z,500-framePin.y],O=[hinge.z,500-hinge.y]
+function pin(id,p){el(id).setAttribute('cx',p[0]);el(id).setAttribute('cy',p[1])}
+function line(id,p,q){
+ const item=el(id);
+ for(const [key,value] of Object.entries({x1:p[0],y1:p[1],x2:q[0],y2:q[1]}))item.setAttribute(key,value)
+}
+pin('a',A);pin('o',O);
+function arc(fn){return 'M'+Array.from({length:91},(_,i)=>fn(legPose(i))).join(' L')}
+el('path').setAttribute('d',arc(p=>[p.z-325*Math.sin(p.rotation),500-p.y+325*Math.cos(p.rotation)]));
+el('jointPath').setAttribute('d',arc(p=>[p.pinZ,500-p.pinY]));
+function render(s){
+ const theta=angleAt(s),p=legPose(theta),B=[p.pinZ,500-p.pinY];
+ const at=d=>A.map((v,i)=>v+(B[i]-v)*d/(closedLength+s));
+ pin('b',B);line('rod',A,B);line('housing',A,at(292));line('guide',[244,374],at(145))
+ el('padGroup').setAttribute('transform','translate('+p.z+' '+(500-p.y)+') rotate('+(-theta)+')')
+ el('bracket').setAttribute('d','M'+O+' L'+B)
+ el('label').setAttribute('x',B[0]-10);el('label').setAttribute('y',B[1]+43)
+ el('angle').textContent=theta.toFixed(1)+'°';el('length').textContent=s.toFixed(1);el('distance').textContent=(s+closedLength).toFixed(1);
+ slider.value=s;
+ document.querySelectorAll('[data-a]').forEach(b=>b.classList.toggle('on',Math.abs(theta-Number(b.dataset.a))<.05))
+}
+let frame;
+function stop(){cancelAnimationFrame(frame);frame=0;el('play').textContent='慢速播放'}
+slider.oninput=()=>{stop();render(Number(slider.value))};
+document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{stop();render(travelAt(Number(b.dataset.a)))})
+el('play').onclick=()=>{
+ if(frame){stop();return}
+ const start=performance.now(),offset=Number(slider.value)/maxStroke;
+ el('play').textContent='暂停';
+ function tick(now){const t=offset+(now-start)/4500;if(t>=2){render(0);stop();return}
+ render(maxStroke*(1-Math.abs(t-1)));frame=requestAnimationFrame(tick)}
+ frame=requestAnimationFrame(tick)
+}
+render(travelAt(45))
+</script></body></html>

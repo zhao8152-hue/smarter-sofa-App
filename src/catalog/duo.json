@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "engine": "native",
+  "id": "sofa_recliner",
+  "name": "云境双人沙发",
+  "code": "CLOUDS-X2 PRO",
+  "zoom": 1,
+  "seats": [{}, {}],
+  "seatConfig": {
+    "headAngleRange": [0, 60],
+    "legAngleRange": [0, 90]
+  },
+  "drives": {
+    "headAngle": {
+      "stroke": 120,
+      "speed": 44,
+      "mid": 0.5
+    },
+    "legAngle": {
+      "stroke": 160,
+      "speed": 52,
+      "mid": 0.56
+    }
+  },
+  "features": {
+    "heating": 3,
+    "massage": 3,
+    "ventilation": 3,
+    "rgb": true,
+    "audio": true
+  }
+}

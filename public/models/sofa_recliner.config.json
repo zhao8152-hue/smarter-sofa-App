@@ -1,26 +1,85 @@
 {
-  "name": "双人沙发",
-  "description": "默认双人位电动功能沙发",
-  "scale": 3,
-  "position": [0, 0.2, 0],
-  "camera": {
-    "position": [4, 2.5, 6],
-    "fov": 40
-  },
-  "nodes": {
-    "backrest_left": "backrest_left",
-    "backrest_right": "backrest_right",
-    "legrest_left": "legrest_left",
-    "legrest_right": "legrest_right",
-    "seat_left": "seat_left",
-    "seat_right": "seat_right",
-    "armrest_left": "armrest_left",
-    "armrest_right": "armrest_right",
-    "back_panel_left": "back_panel_left",
-    "back_panel_right": "back_panel_right"
-  },
+  "version": 1,
+  "engine": "glb",
+  "id": "studio-duo",
+  "name": "Studio Duo",
+  "code": "STUDIO 02",
+  "zoom": 0.96,
+  "seats": [
+    {
+      "seat": "seat_left",
+      "arm": "armrest_left",
+      "top": [-0.27, 0.4, -0.21],
+      "lumbar": [-0.27, 0, -0.12],
+      "cushion": [-0.27, -0.07, 0.21],
+      "width": 0.45,
+      "joints": {
+        "headAngle": {
+          "node": "backrest_left",
+          "pivot": [-0.27, -0.12, -0.24],
+          "grip": [-0.27, 0.18, -0.14],
+          "axis": "x",
+          "reverse": true,
+          "travel": [0, 0, 0]
+        },
+        "legAngle": {
+          "node": "legrest_left",
+          "pivot": [-0.27, -0.25, 0.41],
+          "grip": [-0.27, -0.375, 0.46],
+          "axis": "x",
+          "reverse": true,
+          "travel": [0, 0.085, 0.03]
+        }
+      }
+    },
+    {
+      "seat": "seat_right",
+      "arm": "armrest_right",
+      "top": [0.26, 0.4, -0.21],
+      "lumbar": [0.26, 0, -0.12],
+      "cushion": [0.26, -0.07, 0.21],
+      "width": 0.45,
+      "joints": {
+        "headAngle": {
+          "node": "backrest_right",
+          "pivot": [0.26, -0.12, -0.24],
+          "grip": [0.26, 0.18, -0.14],
+          "axis": "x",
+          "reverse": true,
+          "travel": [0, 0, 0]
+        },
+        "legAngle": {
+          "node": "legrest_right",
+          "pivot": [0.26, -0.25, 0.41],
+          "grip": [0.26, -0.375, 0.46],
+          "axis": "x",
+          "reverse": true,
+          "travel": [0, 0.085, 0.03]
+        }
+      }
+    }
+  ],
   "seatConfig": {
     "headAngleRange": [0, 60],
     "legAngleRange": [0, 90]
+  },
+  "drives": {
+    "headAngle": {
+      "stroke": 120,
+      "speed": 44,
+      "mid": 0.5
+    },
+    "legAngle": {
+      "stroke": 160,
+      "speed": 52,
+      "mid": 0.56
+    }
+  },
+  "features": {
+    "heating": 3,
+    "massage": 3,
+    "ventilation": 5,
+    "rgb": true,
+    "audio": true
   }
 }

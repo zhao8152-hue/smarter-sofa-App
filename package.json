@@ -6,9 +6,15 @@
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
+    "studio":"vite --open /studio.html",
     "preview": "vite preview",
     "package": "node scripts/package.js",
     "clean": "rm -rf dist",
+    "model": "tsx scripts/export-model.ts",
+    "effects": "node scripts/render-effects.mjs && node scripts/render-voice.mjs",
+    "trajectory": "node scripts/trajectory.js",
+    "test": "tsx --test tests/control.test.ts tests/sofa.test.ts tests/models.test.ts tests/reduction.test.ts tests/split.test.ts",
+    "test:split-fixture": "tsx tests/splitFixture.ts --make-split-fixture",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
@@ -19,6 +25,7 @@
     "@vitejs/plugin-react": "^5.0.4",
     "clsx": "^2.1.1",
     "lucide-react": "^0.546.0",
+    "meshoptimizer": "1.1.1",
     "motion": "^12.23.24",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

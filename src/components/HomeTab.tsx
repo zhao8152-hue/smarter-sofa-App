@@ -1,343 +1,451 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { AppState, SeatState, ModelConfig } from '../types';
-import { ErrorBoundary } from './ErrorBoundary';
-import { cn } from '../lib/utils';
+import { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import {
-  Wind, Thermometer, Activity, Aperture,
-  ChevronDown, MoreHorizontal, Mic, RotateCcw,
-  BookOpen, Briefcase, Users, User, Film, Moon, X, Disc, HeartHandshake,
-  Loader2
+  Armchair,
+  Sofa,
+  Link2,
+  Timer,
+  LockKeyhole,
+  LockKeyholeOpen,
+  ChevronDown,
+  ChevronRight,
+  Box,
+  Image,
+  BookmarkPlus,
+  RotateCcw,
+  History,
+  Trash2,
+  Check,
 } from 'lucide-react';
+import {
+  seatLabel,
+  seatIds,
+  supported,
+  preset,
+  Angle,
+  capture,
+  changeSeats,
+  range,
+  recall,
+  scenes,
+  values,
+} from '../control';
+import { ModelConfig, SeatSelection, SeatState } from '../types';
+import { Library } from '../models';
 import { t } from '../i18n';
-import { MODELS } from '../models';
-import SofaVisualizer from './SofaVisualizer';
+import { Dialog, Slider, TabProps } from './UI';
+import { ErrorBoundary } from './ErrorBoundary';
 
-interface Props {
-  state: AppState;
-  setState: React.Dispatch<React.SetStateAction<AppState>>;
-  modelConfig: ModelConfig;
-}
+import VoiceAssistant from './VoiceAssistant';
+import ComfortEffects from './ComfortEffects';
+import { ComfortPanel } from './ComfortPanel';
+import { Posture } from './Posture';
 
-export default function HomeTab({ state, setState, modelConfig }: Props) {
-  const currentSeat = state.selection === 'right' ? state.rightSeat : state.leftSeat;
-  const [isListening, setIsListening] = useState(false);
-  const [voiceText, setVoiceText] = useState('');
-  const [showModelPicker, setShowModelPicker] = useState(false);
-  const headerRef = useRef<HTMLDivElement>(null);
+const SofaVisualizer = lazy(() => import('./SofaVisualizer'));
+const motorLabels = [
+  ['headAngle', 'back'],
+  ['legAngle', 'leg'],
+  ['neckAngle', 'neck'],
+  ['waistAngle', 'waist'],
+] as const;
+type Panel = 'timer' | 'remember' | 'memory' | 'currentDevice';
 
-  // 点击外部关闭模型选择器
+export default function HomeTab({
+  state,
+  setState,
+  library,
+  modelConfig,
+  notify,
+}: TabProps & { library: Library; modelConfig: ModelConfig }) {
+  const view = state.showModel;
+  const voiceStage = useRef<HTMLElement>(null);
+  const [panel, show] = useState<Panel>();
+  const [name, setName] = useState('');
+  const [now, setNow] = useState(Date.now);
+  const { language: l, connected, locked, deadline, selection, memories } = state;
+  const blocked = !connected || locked;
+  const label = (side: SeatSelection) => seatLabel(state, side);
+  const ids = seatIds(state);
+  const sides: SeatSelection[] = ids.length === 2 ? ['left', 'both', 'right'] : [...ids, 'both'];
+  const angles = motorLabels.filter(([key]) => supported(modelConfig, key));
+  const native = modelConfig.engine === 'native';
+  const comfort =
+    modelConfig.features.heating + modelConfig.features.massage + modelConfig.features.ventilation;
+  const photo = native ? './lounge.webp' : modelConfig.photo;
+  const update = (patch: Partial<SeatState> | ((s: SeatState) => Partial<SeatState>)) =>
+    setState((s) => changeSeats(s, modelConfig, patch));
+  const select = (selection: SeatSelection) => setState((s) => ({ ...s, selection }));
+  const close = () => {
+    show(undefined);
+  };
+  const duration = Math.max(0, Math.ceil(((deadline ?? 0) - now) / 1000));
   useEffect(() => {
-    if (!showModelPicker) return;
-    const handler = (e: MouseEvent) => {
-      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
-        setShowModelPicker(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [showModelPicker]);
-
-  const updateLevel = (key: 'ventilation' | 'heating' | 'massage', val: number) => {
-    setState(prev => {
-      const updateOne = (seat: SeatState) => ({
-        ...seat,
-        [key]: val
-      });
-
-      if (prev.selection === 'both') {
-        return {
-          ...prev, leftSeat: updateOne(prev.leftSeat), rightSeat: updateOne(prev.rightSeat),
-        };
-      }
-      return {
-        ...prev,
-        [prev.selection === 'left' ? 'leftSeat' : 'rightSeat']: updateOne(
-          prev.selection === 'left' ? prev.leftSeat : prev.rightSeat
-        ),
-      };
-    });
+    if (!deadline) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [deadline]);
+  const save = () => {
+    if (!name.trim() || memories.length >= 6) return;
+    setState((s) => ({ ...s, memories: [capture(s, name.trim()), ...s.memories] }));
+    close();
+    notify(t(l, 'saved'));
   };
-
-  const applyPreset = (preset: Partial<SeatState>) => {
-    setState(prev => {
-      const applyOne = (seat: SeatState) => ({ ...seat, ...preset });
-      if (prev.selection === 'both') {
-        return { ...prev, leftSeat: applyOne(prev.leftSeat), rightSeat: applyOne(prev.rightSeat) };
-      }
-      return {
-        ...prev,
-        [prev.selection === 'left' ? 'leftSeat' : 'rightSeat']: applyOne(
-          prev.selection === 'left' ? prev.leftSeat : prev.rightSeat
-        ),
-      };
-    });
+  const openSave = () => {
+    setName(label(selection) + ' ' + (memories.length + 1));
+    show('remember');
   };
-
-  const simulateVoiceCommand = () => {
-    setIsListening(true);
-    setVoiceText(t(state.language, 'listening'));
-
-    setTimeout(() => {
-      setVoiceText(t(state.language, 'switchingMovie'));
-    }, 1500);
-
-    setTimeout(() => {
-      setVoiceText(t(state.language, 'switchedMovie'));
-      applyPreset({ headAngle: 30, legAngle: 45, heating: 1 });
-    }, 3000);
-
-    setTimeout(() => {
-      setIsListening(false);
-      setVoiceText('');
-    }, 4500);
+  const status = (
+    <span className={connected ? 'online' : 'offline'}>{t(l, connected ? 'connected' : 'offline')}</span>
+  );
+  const connect = () => setState((s) => ({ ...s, connected: true }));
+  const memoryFull = memories.length >= 6;
+  const adjust = (key: Angle, kind: (typeof motorLabels)[number][1]) => {
+    const [min, max] = range(modelConfig, key);
+    const vals = values(state, key);
+    return (
+      <div className="adjust" key={key}>
+        <div className="row">
+          <span className="angle-name">
+            <svg
+              viewBox="0 0 26 26"
+              width="24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
+            >
+              <path d="M4 6l4 12h10m-9 4h7" />
+              {kind === 'back' ? (
+                <path d="M9 4a10 10 0 0 1 7 9m-3-2 3 2 2-3" />
+              ) : (
+                <path d="m18 18 5-5m-9 0a7 7 0 0 0 5-6m-3 2 3-2 2 3" />
+              )}
+            </svg>
+            {t(l, kind)}
+          </span>
+          <output>
+            {vals.length > 1 && ids.length === 2 && <small>{t(l, 'mixed')}</small>}
+            {vals.map((v) => v + '°').join(' / ')}
+          </output>
+        </div>
+        <Slider
+          label={t(l, kind)}
+          min={min}
+          max={max}
+          values={vals}
+          disabled={blocked}
+          onSet={(v) => update({ [key]: v })}
+          onStep={(d) => update((seat) => ({ [key]: seat[key] + d }))}
+        />
+      </div>
+    );
   };
-
-  const [activeControl, setActiveControl] = React.useState<'angle' | 'massage' | 'heating' | 'ventilation'>('angle');
-
   return (
-    <div className="h-full flex flex-col relative w-full bg-[#f5f6f8]">
-      {/* Grid Pattern Background */}
-      <div className="absolute top-0 left-0 right-0 h-[40%] bg-[linear-gradient(to_right,#e5e7eb_1px,transparent_1px),linear-gradient(to_bottom,#e5e7eb_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none" />
-      <div className="absolute top-[30%] left-0 right-0 h-[10%] bg-gradient-to-b from-transparent to-[#f5f6f8] pointer-events-none" />
-
-      {/* Header */}
-      <div ref={headerRef} className="relative z-30 px-4 pt-8 pb-2 flex justify-between items-center shrink-0 pointer-events-auto">
-        <button className="w-8 h-8 bg-black rounded-full text-white flex items-center justify-center shrink-0 shadow-sm active:scale-90 transition-transform">
-          <User size={16} />
-        </button>
-        <button onClick={() => setShowModelPicker(!showModelPicker)} className="flex items-center gap-1 font-bold text-lg text-slate-800 active:opacity-70 transition-opacity">
-          {MODELS.find(m => m.id === state.activeModelId)?.name ?? modelConfig.name ?? t(state.language, 'doubleSofa')} <ChevronDown size={20} className="text-slate-500" />
-        </button>
-        {/* Model Picker Dropdown */}
-        {showModelPicker && (
-          <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 bg-white rounded-2xl shadow-2xl border border-slate-100 py-2 z-50 min-w-[180px] overflow-hidden">
-            {MODELS.map(m => (
-              <button
-                key={m.id}
-                onClick={() => {
-                  setState(prev => ({ ...prev, activeModelId: m.id }));
-                  setShowModelPicker(false);
-                }}
-                className={cn(
-                  "w-full px-4 py-3 text-left text-sm font-bold transition-colors flex items-center gap-3",
-                  state.activeModelId === m.id
-                    ? "bg-slate-100 text-slate-900"
-                    : "text-slate-600 hover:bg-slate-50"
-                )}
-              >
-                <div className={cn(
-                  "w-5 h-5 rounded-full border-2 flex items-center justify-center",
-                  state.activeModelId === m.id ? "border-slate-900" : "border-slate-200"
-                )}>
-                  {state.activeModelId === m.id && <div className="w-2.5 h-2.5 rounded-full bg-slate-900" />}
-                </div>
-                <div className="flex flex-col">
-                  <span>{m.name}</span>
-                  {m.description && <span className="text-[10px] font-normal text-slate-400">{m.description}</span>}
-                </div>
-              </button>
-            ))}
+    <>
+      <div className="headline">
+        <div>
+          <h1>
+            <button onClick={() => show('currentDevice')} className="device">
+              <span>{state.deviceName || (native ? t(l, 'sofa') : modelConfig.name)}</span>
+              <ChevronDown size={21} />
+            </button>
+          </h1>
+          <div className="sub">
+            {status}
+            <span className="divider" />
+            <span className="model-id">{modelConfig.code}</span>
+            <small className="demo-mobile">{t(l, 'demo')}</small>
           </div>
-        )}
-        <div className="flex gap-2">
+        </div>
+        <div className="actions">
           <button
-            onClick={simulateVoiceCommand}
-            className="w-8 h-8 rounded-full border border-slate-200 bg-white/80 backdrop-blur flex items-center justify-center shadow-sm active:scale-90 transition-transform text-slate-600 hover:text-blue-500 hover:border-blue-200"
+            className="pill"
+            hidden={!comfort}
+            disabled={blocked}
+            aria-pressed={!!deadline}
+            onClick={() => show('timer')}
           >
-             <Mic size={16}/>
+            <Timer size={18} />
+            {deadline ? (
+              Math.floor(duration / 60) + ':' + String(duration % 60).padStart(2, '0')
+            ) : (
+              <span className="timer-label">{t(l, 'timer')}</span>
+            )}
           </button>
-        </div>
-      </div>
-
-      {/* Visualizer Area */}
-      <div className="relative z-10 min-h-[220px] flex-1 flex items-center justify-center shrink-0">
-        <ErrorBoundary>
-            <SofaVisualizer state={state} setState={setState} modelConfig={modelConfig} />
-        </ErrorBoundary>
-
-        {/* Left Seat Status Overlay Float */}
-        <div className="absolute left-3 bottom-0 flex flex-col items-start gap-2 pointer-events-none z-20">
-           <div className="flex flex-col items-start text-[10px] font-bold text-slate-700 bg-white/60 backdrop-blur-md px-2 py-1.5 rounded-lg shadow-sm border border-slate-100">
-              <span className="flex items-center gap-1 text-slate-400"><span className="text-slate-700">P{state.leftSeat.massage || 0}</span> {t(state.language, 'statusMassage')} ·</span>
-              <span className="flex items-center gap-1 mt-0.5 text-slate-400"><span className="text-slate-700">P{state.leftSeat.heating || 0}</span> {t(state.language, 'statusHeating')} ·</span>
-              <span className="flex items-center gap-1 mt-0.5 text-slate-400"><span className="text-slate-700">P{state.leftSeat.ventilation || 0}</span> {t(state.language, 'statusVenting')} ·</span>
-           </div>
-        </div>
-
-        {/* Right Seat Status Overlay Float Note */}
-        <div className="absolute right-3 bottom-0 flex flex-col items-end gap-2 pointer-events-none z-20">
-           <div className="flex flex-col items-end text-[10px] font-bold text-slate-700 bg-white/60 backdrop-blur-md px-2 py-1.5 rounded-lg shadow-sm border border-slate-100">
-              <span className="flex items-center gap-1 text-slate-400">· {t(state.language, 'statusMassage')} <span className="text-slate-700">P{state.rightSeat.massage || 0}</span></span>
-              <span className="flex items-center gap-1 mt-0.5 text-slate-400">· {t(state.language, 'statusHeating')} <span className="text-slate-700">P{state.rightSeat.heating || 0}</span></span>
-              <span className="flex items-center gap-1 mt-0.5 text-slate-400">· {t(state.language, 'statusVenting')} <span className="text-slate-700">P{state.rightSeat.ventilation || 0}</span></span>
-           </div>
-        </div>
-      </div>
-
-      {/* Content Area - Unified Control Card */}
-      <div className="flex-1 overflow-y-auto px-4 pb-8 z-20 space-y-4 pt-10">
-        <div className="bg-white rounded-[28px] p-5 shadow-sm border border-slate-100 min-h-[min-content]">
-
-           {/* Compact Tab Switcher inside the card */}
-           <div className="flex gap-2 mb-6">
-             {[
-               { id: 'angle', label: t(state.language, 'angle'), icon: Aperture },
-               { id: 'massage', label: t(state.language, 'massage'), icon: Activity },
-               { id: 'heating', label: t(state.language, 'heating'), icon: Thermometer },
-               { id: 'ventilation', label: t(state.language, 'ventilation'), icon: Wind },
-             ].map((ctrl) => (
-               <button
-                 key={ctrl.id}
-                 onClick={() => setActiveControl(ctrl.id as any)}
-                 className={cn(
-                   "flex-1 py-2.5 rounded-[18px] flex flex-col items-center justify-center gap-1 transition-all",
-                   activeControl === ctrl.id ? "bg-slate-900 text-white shadow-md" : "bg-slate-50 text-slate-500 hover:bg-slate-100"
-                 )}
-               >
-                 <ctrl.icon size={18} className="mb-0.5" />
-                 <span className="text-[10px] font-bold tracking-tight">{ctrl.label}</span>
-               </button>
-             ))}
-           </div>
-
-           {/* Controls Section */}
-           <div>
-             {activeControl === 'angle' ? (
-               <div className="space-y-6">
-                 <div className="space-y-4">
-                   {/* Backrest Angle */}
-                   <div className="flex items-center gap-3">
-                     <span className="text-[11px] font-bold text-slate-600 w-10 shrink-0">{t(state.language, 'back')}</span>
-                     <div className="flex-1 h-2 relative flex items-center">
-                        <div className="absolute inset-x-0 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                          <div className="absolute top-0 left-0 h-full bg-[#E87040]" style={{ width: `${(currentSeat.headAngle / 60) * 100}%` }} />
-                        </div>
-                        <input
-                          type="range" min="0" max="60"
-                          value={currentSeat.headAngle}
-                          onChange={(e) => applyPreset({ headAngle: parseInt(e.target.value) })}
-                          className="w-full absolute inset-0 opacity-0 cursor-pointer z-10"
-                        />
-                        <div
-                          className="absolute w-4 h-4 bg-white rounded-full shadow-sm pointer-events-none border-2 border-[#E87040]"
-                          style={{ left: `calc(${(currentSeat.headAngle / 60) * 100}% - 8px)` }}
-                        />
-                     </div>
-                     <span className="text-[11px] font-bold text-slate-400 w-8 text-right shrink-0">{currentSeat.headAngle}°</span>
-                   </div>
-
-                   {/* Legrest Angle */}
-                   <div className="flex items-center gap-3">
-                     <span className="text-[11px] font-bold text-slate-600 w-10 shrink-0">{t(state.language, 'leg')}</span>
-                     <div className="flex-1 h-2 relative flex items-center">
-                        <div className="absolute inset-x-0 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                           <div className="absolute top-0 left-0 h-full bg-[#E87040]" style={{ width: `${(currentSeat.legAngle / 90) * 100}%` }} />
-                        </div>
-                        <input
-                          type="range" min="0" max="90"
-                          value={currentSeat.legAngle}
-                          onChange={(e) => applyPreset({ legAngle: parseInt(e.target.value) })}
-                          className="w-full absolute inset-0 opacity-0 cursor-pointer z-10"
-                        />
-                        <div
-                          className="absolute w-4 h-4 bg-white rounded-full shadow-sm pointer-events-none border-2 border-[#E87040]"
-                          style={{ left: `calc(${(currentSeat.legAngle / 90) * 100}% - 8px)` }}
-                        />
-                     </div>
-                     <span className="text-[11px] font-bold text-slate-400 w-8 text-right shrink-0">{currentSeat.legAngle}°</span>
-                   </div>
-                 </div>
-
-                 {/* Quick Presets (Scenes) */}
-                 <div className="flex justify-between pt-4 border-t border-slate-50">
-                    {[
-                      { id: 'sleep', label: t(state.language, 'sleep'), icon: Moon, preset: { headAngle: 60, legAngle: 80 } },
-                      { id: 'movie', label: t(state.language, 'movie'), icon: Film, preset: { headAngle: 45, legAngle: 15 } },
-                      { id: 'read', label: t(state.language, 'read'), icon: BookOpen, preset: { headAngle: 30, legAngle: 45 } },
-                      { id: 'host', label: t(state.language, 'welcome'), icon: HeartHandshake, preset: { headAngle: 0, waitAngle: 0, legAngle: 0, heating: 0, massage: 0, ventilation: 0 } },
-                    ].map((m) => (
-                      <button key={m.id} onClick={() => applyPreset(m.preset)} className="flex flex-col items-center gap-2 active:scale-95 transition-all">
-                         <div className="w-10 h-10 bg-slate-50 rounded-full flex items-center justify-center text-slate-600 hover:text-slate-900 border border-slate-100 hover:bg-slate-100 transition-colors">
-                           <m.icon size={18} strokeWidth={1.5} />
-                         </div>
-                         <span className="text-[10px] font-bold text-slate-500">{m.label}</span>
-                      </button>
-                    ))}
-                 </div>
-               </div>
-             ) : (
-               <div className="flex gap-2">
-                 {[0, 1, 2, 3].map((level) => {
-                   const isActive = currentSeat[activeControl as 'massage'|'heating'|'ventilation'] === level;
-                   let label = '';
-                   if (level === 0) label = t(state.language, 'off');
-                   else if (level === 1) label = t(state.language, 'level1');
-                   else if (level === 2) label = t(state.language, 'level2');
-                   else if (level === 3) label = t(state.language, 'level3');
-
-                   return (
-                     <button
-                       key={level}
-                       onClick={() => updateLevel(activeControl as any, level)}
-                       className={cn(
-                          "flex-1 py-3 rounded-2xl text-[12px] font-bold transition-all border shadow-sm active:scale-95",
-                          isActive ? "bg-slate-900 border-slate-900 text-white" : "bg-slate-50 border-slate-100 text-slate-500 hover:bg-slate-100"
-                       )}
-                     >
-                        {label}
-                     </button>
-                   );
-                 })}
-               </div>
-             )}
-           </div>
-        </div>
-      </div>
-
-      {/* Voice Assistant Overlay */}
-      <AnimatePresence>
-        {isListening && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="absolute inset-0 z-50 flex flex-col items-center justify-end pb-24 bg-black/40 backdrop-blur-sm pointer-events-auto"
+          <button
+            className="pill"
+            aria-pressed={locked}
+            disabled={!connected}
+            onClick={() => setState((s) => ({ ...s, locked: !s.locked }))}
           >
-            <div className="absolute top-8 right-4">
-               <button onClick={() => setIsListening(false)} className="w-8 h-8 rounded-full bg-white/20 backdrop-blur flex items-center justify-center text-white active:scale-90">
-                 <X size={16} />
-               </button>
-            </div>
+            {locked ? <LockKeyhole size={17} /> : <LockKeyholeOpen size={17} />}
+            <span className="lock-label">{t(l, locked ? 'unlock' : 'lock')}</span>
+          </button>
+          <VoiceAssistant
+            stage={voiceStage}
+            state={state}
+            setState={setState}
+            config={modelConfig}
+            notify={notify}
+          />
+        </div>
+      </div>
+      {blocked && (
+        <button
+          className="banner"
+          onClick={!connected ? connect : () => setState((s) => ({ ...s, locked: false }))}
+        >
+          {t(l, !connected ? 'connect' : 'locked')}
+          <ChevronRight size={16} />
+        </button>
+      )}
+      <div className="dashboard">
+        <section
+          ref={voiceStage}
+          className={'stage' + (view ? ' model' : '')}
+          aria-label={native ? t(l, 'doubleSofa') : modelConfig.name}
+        >
+          {view ? (
+            <ErrorBoundary>
+              <Suspense fallback={<div className="fallback">{t(l, 'loading3D')}</div>}>
+                <SofaVisualizer state={state} setState={setState} modelConfig={modelConfig} />
+              </Suspense>
+            </ErrorBoundary>
+          ) : (
+            <>
+              <img
+                src={photo}
+                style={
+                  native
+                    ? undefined
+                    : { backgroundImage: 'url(' + './room.webp' + ')', backgroundSize: 'cover' }
+                }
+                alt={native ? t(l, 'doubleSofa') : modelConfig.name}
+                draggable={false}
+              />
+              <ComfortEffects state={state} />
+              {ids.map((side) => (
+                <button
+                  key={side}
+                  className={'spot ' + side}
+                  hidden={ids.length === 1}
+                  style={
+                    native
+                      ? undefined
+                      : {
+                          left: modelConfig.zones![ids.indexOf(side)].cushion.x / 10 + '%',
+                          top: modelConfig.zones![ids.indexOf(side)].cushion.y / 7.5 + '%',
+                        }
+                  }
+                  aria-label={t(l, 'photo') + ' · ' + label(side)}
+                  aria-pressed={selection === side || selection === 'both'}
+                  onClick={() => select(selection === side ? 'both' : side)}
+                >
+                  <span />
+                </button>
+              ))}
+            </>
+          )}
 
-            <div className="flex flex-col items-center gap-8 w-full px-8">
-               <motion.div
-                 initial={{ y: 20, opacity: 0 }}
-                 animate={{ y: 0, opacity: 1 }}
-                 className="text-white text-lg font-bold text-center tracking-wide h-16 flex items-end drop-shadow-md"
-               >
-                 {voiceText}
-               </motion.div>
-
-               <div className="relative flex items-center justify-center w-24 h-24">
-                 <motion.div
-                   animate={{ scale: [1, 1.4, 1] }}
-                   transition={{ repeat: Infinity, duration: 1.5, ease: "easeInOut" }}
-                   className="absolute inset-0 bg-blue-500 rounded-full blur-xl opacity-40 mix-blend-screen"
-                 />
-                 <motion.div
-                   animate={{ scale: [1, 1.2, 1] }}
-                   transition={{ repeat: Infinity, duration: 1.5, ease: "easeInOut", delay: 0.2 }}
-                   className="absolute inset-2 bg-purple-500 rounded-full blur-lg opacity-40 mix-blend-screen"
-                 />
-                 <div className="w-16 h-16 bg-gradient-to-tr from-blue-600 to-purple-500 rounded-full flex items-center justify-center shadow-2xl relative z-10 border border-white/20">
-                   <Mic size={24} className="text-white" />
-                 </div>
-               </div>
+          {photo && (
+            <button className="view" onClick={() => setState((s) => ({ ...s, showModel: !s.showModel }))}>
+              {view ? <Image size={17} /> : <Box size={18} />}
+              {t(l, view ? 'photo' : 'view')}
+            </button>
+          )}
+          {ids.length > 1 && (
+            <div className="seat-switch" data-multi={ids.length > 2}>
+              {sides.map((side) => {
+                const Icon = side === 'both' ? Link2 : Armchair;
+                return (
+                  <button
+                    key={side}
+                    aria-label={label(side)}
+                    aria-pressed={selection === side}
+                    onClick={() => select(side)}
+                  >
+                    <Icon size={18} />
+                    {ids.length > 2 && side !== 'both' ? ids.indexOf(side) + 1 : label(side)}
+                  </button>
+                );
+              })}
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+          )}
+        </section>
+        <section className="panel controls">
+          <div className="quick">
+            <h2>{t(l, 'presets')}</h2>
+            <div className="scenes">
+              {(Object.keys(scenes) as (keyof typeof scenes)[]).map((key) => {
+                const pose = preset(modelConfig, key);
+                const active = angles.every(([k]) => values(state, k).every((n) => n === pose[k]));
+                return (
+                  <button key={key} disabled={blocked} aria-pressed={active} onClick={() => update(pose)}>
+                    <Posture back={pose.headAngle} leg={pose.legAngle} />
+                    {t(l, key)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="fine">
+            <div className="row">
+              <h2>{t(l, 'adjust')}</h2>
+              <button
+                className="text-btn"
+                disabled={blocked}
+                onClick={() => {
+                  update(preset(modelConfig, 'welcome'));
+                  notify(label(selection) + ' · ' + t(l, 'reset'));
+                }}
+              >
+                <RotateCcw size={16} />
+                {t(l, 'reset')}
+              </button>
+            </div>
+            {angles.map(([key, kind]) => adjust(key, kind))}
+          </div>
+          <div className="memory-actions">
+            <button
+              className="primary"
+              disabled={blocked}
+              onClick={() => (memoryFull ? show('memory') : openSave())}
+            >
+              <BookmarkPlus size={19} />
+              {t(l, memoryFull ? 'edit' : 'remember')}
+            </button>
+            <button className="secondary" disabled={blocked} onClick={() => show('memory')}>
+              <History size={19} />
+              {t(l, 'memory')}
+              {memories.length > 0 && ' · ' + memories.length}
+            </button>
+          </div>
+        </section>
+        <ComfortPanel state={state} update={update} selectionLabel={label(selection)} />
+      </div>
+      {panel && (
+        <Dialog title={t(l, panel)} language={l} onClose={close}>
+          {panel === 'currentDevice' ? (
+            <>
+              <p>{status}</p>
+              {library.models.map((m) => (
+                <div className="model-choice" key={m.id}>
+                  <button
+                    disabled={locked}
+                    className="list-row"
+                    onClick={() => {
+                      if (m.id !== modelConfig.id) library.activate(m);
+                      close();
+                    }}
+                  >
+                    <Sofa />
+                    {(m.id === modelConfig.id && state.deviceName) ||
+                      (m.engine === 'native' ? t(l, 'sofa') : m.name)}{' '}
+                    <small>{m.code}</small>
+                    {m.id === state.activeModelId && <Check size={18} />}
+                  </button>
+                </div>
+              ))}
+              <button
+                className="secondary"
+                onClick={() => setState((s) => ({ ...s, activeTab: 'settings' }))}
+              >
+                {t(l, 'navSettings')}
+                <ChevronRight size={17} />
+              </button>
+            </>
+          ) : panel === 'timer' ? (
+            <>
+              <p>{t(l, 'duration')}</p>
+              <div className="options">
+                {[0, 15, 30, 60].map((minutes) => (
+                  <button
+                    key={minutes}
+                    className="secondary"
+                    onClick={() => {
+                      const now = Date.now();
+                      setNow(now);
+                      setState((s) => ({ ...s, deadline: minutes ? now + minutes * 60000 : null }));
+                      close();
+                    }}
+                  >
+                    {minutes ? minutes + ' min' : t(l, 'off')}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : panel === 'remember' ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                save();
+              }}
+            >
+              <label>
+                {t(l, 'name')}
+                <input
+                  autoFocus
+                  onFocus={(e) => e.currentTarget.select()}
+                  maxLength={20}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </label>
+              <p>
+                {label(selection)} ·{' '}
+                {angles
+                  .map(([k, kind]) => t(l, kind) + ' ' + values(state, k).join('° / ') + '°')
+                  .join(' · ')}
+              </p>
+              <button className="primary" disabled={!name.trim()}>
+                {t(l, 'save')}
+              </button>
+            </form>
+          ) : (
+            <>
+              {memories.length === 0 && <p>{t(l, 'emptyMemory')}</p>}
+              {memories.map((m, i) => (
+                <div className="list-row" key={i}>
+                  <button
+                    className="memory"
+                    onClick={() => {
+                      setState((s) => recall(s, modelConfig, m));
+                      close();
+                      notify(m.name);
+                    }}
+                  >
+                    <b>{m.name}</b>
+                    {ids
+                      .filter((side) => m.target === 'both' || side === m.target)
+                      .map((side) => (
+                        <small key={side}>
+                          {label(side)} ·{' '}
+                          {angles.map(([k, kind]) => t(l, kind) + ' ' + (m[side][k] ?? 0) + '°').join(' · ')}
+                        </small>
+                      ))}
+                  </button>
+                  <button
+                    className="circle"
+                    aria-label={t(l, 'remove') + ' ' + m.name}
+                    onClick={() =>
+                      setState((s) => ({ ...s, memories: s.memories.filter((_, j) => j !== i) }))
+                    }
+                  >
+                    <Trash2 size={17} />
+                  </button>
+                </div>
+              ))}
+              {!memoryFull && (
+                <button className="primary" onClick={openSave}>
+                  <BookmarkPlus size={18} />
+                  {t(l, 'remember')}
+                </button>
+              )}
+            </>
+          )}
+        </Dialog>
+      )}
+    </>
   );
 }

@@ -1,21 +1,36 @@
 export interface SeatState {
-  headAngle: number; // 0 to 45
-  waistAngle: number; // 0 to 30
-  legAngle: number; // 0 to 90
-  ventilation: number; // 0, 1, 2, 3
-  heating: number; // 0, 1, 2, 3
-  massage: number; // 0, 1, 2, 3
+  headAngle: number;
+  neckAngle: number;
+  waistAngle: number;
+  legAngle: number;
+  ventilation: number;
+  heating: number;
+  massage: number;
 }
 
-export type SeatSelection = 'left' | 'right' | 'both';
+export type Side = 'left' | 'right' | 'middle' | 'middle2';
+export type SeatSelection = Side | 'both';
 
 export interface AppState {
+  model: ModelConfig;
+  middleSeat: SeatState;
+  middle2Seat: SeatState;
   leftSeat: SeatState;
   rightSeat: SeatState;
   selection: SeatSelection;
   activeTab: 'home' | 'multimedia' | 'settings';
+  voiceStep: number;
   activeModelId: string;
+  deviceName?: string;
+  firmware: string;
+  room: { curtainsOpen: boolean; ac: number | null };
+  showModel: boolean;
+  connected: boolean;
+  locked: boolean;
+  deadline: number | null;
+  memories: import('./control').Memory[];
   rgb: {
+    enabled: boolean;
     mode: 'gradient' | 'solid' | 'cycle' | 'music' | 'breath';
     color: string;
     brightness: number;
@@ -26,11 +41,6 @@ export interface AppState {
     bass: number;
     preset: 'classical' | 'pop' | 'jazz' | 'rock' | 'bass' | 'symphony';
   };
-  music: {
-    isPlaying: boolean;
-    progress: number;
-    repeatMode: 'once' | 'shuffle' | 'loop';
-  };
   language: 'en' | 'zh' | 'de' | 'es' | 'ja';
   user: {
     name: string;
@@ -40,6 +50,7 @@ export interface AppState {
 
 export const initialSeatState: SeatState = {
   headAngle: 0,
+  neckAngle: 0,
   waistAngle: 0,
   legAngle: 0,
   ventilation: 0,
@@ -47,48 +58,40 @@ export const initialSeatState: SeatState = {
   massage: 0,
 };
 
-// --- 模型配置类型 ---
-
-/** 模型的节点名称映射 */
-export interface ModelNodeMap {
-  backrest_left?: string;
-  backrest_right?: string;
-  legrest_left?: string;
-  legrest_right?: string;
-  seat_left?: string;
-  seat_right?: string;
-  armrest_left?: string;
-  armrest_right?: string;
-  back_panel_left?: string;
-  back_panel_right?: string;
-}
-
-/** 模型配置文件结构 */
+export type Point = [number, number, number];
+export type Motor = 'headAngle' | 'legAngle' | 'neckAngle' | 'waistAngle';
+export type Joint = {
+  node: string;
+  pivot: Point;
+  grip: Point;
+  axis: 'x' | 'y' | 'z';
+  reverse: boolean;
+  travel: Point;
+};
+export type Binding = {
+  seat: string;
+  arm: string;
+  top: Point;
+  lumbar: Point;
+  cushion: Point;
+  width: number;
+  joints: Partial<Record<Motor, Joint>>;
+};
+export type Drive = { stroke: number; speed: number; mid: number };
 export interface ModelConfig {
-  name: string;
-  description?: string;
-  /** 模型整体缩放 */
-  scale: number;
-  /** 模型在场景中的位置偏移 */
-  position: [number, number, number];
-  /** 相机设置 */
-  camera: {
-    position: [number, number, number];
-    fov: number;
-  };
-  /** 节点名称映射：配置中的 key → GLB 中的实际节点名 */
-  nodes: ModelNodeMap;
-  /** 座椅角度范围 */
-  seatConfig?: {
-    headAngleRange?: [number, number];
-    legAngleRange?: [number, number];
-  };
-}
-
-/** 模型列表中的一项 */
-export interface ModelEntry {
+  version: 1;
+  engine: 'native' | 'glb';
   id: string;
   name: string;
-  config: ModelConfig | null;
-  glbPath: string;
+  code: string;
+  zoom: number;
+  seats: Binding[];
+  seatConfig: Partial<Record<`${Motor}Range`, [number, number]>>;
+  drives: Partial<Record<Motor, Drive>>;
+  features: { heating: number; massage: number; ventilation: number; rgb: boolean; audio: boolean };
+  bytes?: Blob;
+  asset?: string;
+  matchCushions?: boolean;
+  photo?: string;
+  zones?: import('./lib/comfortEffects').Zones[];
 }

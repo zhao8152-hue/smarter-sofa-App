@@ -1,572 +1,606 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { AppState } from '../types';
-import { cn } from '../lib/utils';
-import { Play, Pause, SkipBack, SkipForward, VolumeX, Volume2, Music, Shuffle, Repeat, Repeat1, ListMusic, Activity } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import ColorPicker from './ColorPicker';
+import { memo, useEffect, useRef, useState, CSSProperties } from 'react';
+import {
+  ListMusic,
+  Sun,
+  Sparkles,
+  ChevronRight,
+  VolumeX,
+  Plus,
+  SlidersHorizontal,
+  AudioLines,
+  Trash2,
+  BookOpen,
+  Clapperboard,
+  Moon,
+  Palette,
+  Waves,
+  Wind,
+  FolderOpen,
+  SkipBack,
+  SkipForward,
+  Play,
+  Pause,
+  Shuffle,
+  Repeat,
+  Repeat1,
+  Lightbulb,
+  Volume2,
+  Check,
+} from 'lucide-react';
 import { t } from '../i18n';
+import { Dialog, Slider, TabProps } from './UI';
 
-interface Props {
-  state: AppState;
-  setState: React.Dispatch<React.SetStateAction<AppState>>;
-}
-
-// ─── Playlist Data ────────────────────────────────────────────────
-interface Song {
-  title: string;
-  artist: string;
-  duration: number; // seconds
-  coverGradient: string;
-  lyrics: string[];
-}
-
-const playlist: Song[] = [
-  {
-    title: 'Midnight Lounge',
-    artist: 'Velvet Echo',
-    duration: 270,
-    coverGradient: 'from-indigo-400 to-purple-600',
-    lyrics: [
-      'Shadows dance across the room',
-      'Moonlight whispers through the gloom',
-      'Soft vibrations fill the air',
-      'Midnight magic everywhere',
-      'Let the rhythm take control',
-      'Feel the warmth within your soul',
-      'Candlelight and velvet dreams',
-      'Nothing is as real as it seems',
-      'Floating on a sea of calm',
-      'Singing a midnight psalm',
-    ],
-  },
-  {
-    title: 'Sapphire Rain',
-    artist: 'Luna Waves',
-    duration: 225,
-    coverGradient: 'from-blue-400 to-cyan-600',
-    lyrics: [
-      'Raindrops falling on the glass',
-      'Time is moving slow at last',
-      'Every drop a gentle sound',
-      'Peace and quiet all around',
-      'Close your eyes and drift away',
-      'Sapphire colors paint the day',
-      'Washing all your cares away',
-      'In the sapphire rain we stay',
-    ],
-  },
-  {
-    title: 'Golden Hour',
-    artist: 'Amber Drift',
-    duration: 312,
-    coverGradient: 'from-amber-400 to-orange-600',
-    lyrics: [
-      'Sunset paints the evening sky',
-      'Golden clouds go drifting by',
-      'Warmth upon your skin so light',
-      'Everything feels just right',
-      'Amber glow upon the sea',
-      'This is where I want to be',
-      'Hours turn to moments sweet',
-      'Golden hour makes life complete',
-      'Hold this feeling close and near',
-      'Let the golden light appear',
-    ],
-  },
-  {
-    title: 'Velvet Skies',
-    artist: 'Cloud Nine',
-    duration: 248,
-    coverGradient: 'from-rose-400 to-pink-600',
-    lyrics: [
-      'Crimson fading into blue',
-      'Velvet skies above for you',
-      'Stars begin to show their light',
-      'Day surrenders to the night',
-      'Floating on a cloud so high',
-      'Watching time go gently by',
-      'In this moment we are free',
-      'Velvet skies and you and me',
-    ],
-  },
-  {
-    title: 'Ocean Breeze',
-    artist: 'Coastal Dream',
-    duration: 232,
-    coverGradient: 'from-teal-400 to-emerald-600',
-    lyrics: [
-      'Waves are crashing on the shore',
-      'Ocean calling evermore',
-      'Salt upon the gentle breeze',
-      'Swaying through the willow trees',
-      'Seashells whisper tales of old',
-      'Stories that the ocean told',
-      'Drifting on the tide so free',
-      'Ocean breeze and you and me',
-    ],
-  },
-  {
-    title: 'Stargazer',
-    artist: 'Night Pulse',
-    duration: 285,
-    coverGradient: 'from-violet-400 to-indigo-600',
-    lyrics: [
-      'Counting stars across the sky',
-      'Constellations drifting by',
-      'Pulsing light from far away',
-      'Dancing till the break of day',
-      'Stargazer hold your gaze',
-      'Lost in cosmic purple haze',
-      'Nebula of dreams unfold',
-      'Stories that the stars have told',
-      'Infinite and boundless space',
-      'Find your calm and find your place',
-    ],
-  },
-  {
-    title: 'Cherry Blossom',
-    artist: 'Silk Road',
-    duration: 210,
-    coverGradient: 'from-pink-300 to-rose-500',
-    lyrics: [
-      'Petals drifting on the wind',
-      'Where the river starts to bend',
-      'Cherry blossoms pink and white',
-      'Dancing in the fading light',
-      'Silk and tea and ancient songs',
-      'To this quiet place belongs',
-      'Breathe in peace and breathe out pain',
-      'Blossoms fall like gentle rain',
-    ],
-  },
-  {
-    title: 'Moonlit Walk',
-    artist: 'Deep Horizon',
-    duration: 301,
-    coverGradient: 'from-slate-400 to-zinc-600',
-    lyrics: [
-      'Footsteps echo on the path',
-      'Moonlight makes the shadows laugh',
-      'Cool night air upon your face',
-      'Moving at your own sweet pace',
-      'Lanterns glow along the way',
-      'Guiding you to end of day',
-      'Deep horizon stretching far',
-      'Every step a shooting star',
-      'Walk until the world grows still',
-      'Moonlight valley past the hill',
-      'Rest your eyes and dream tonight',
-      'Everything will be all right',
-    ],
-  },
-];
-
-const formatTime = (seconds: number) => {
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+const clock = (time: number) => Math.floor(time / 60) + ':' + String(Math.floor(time % 60)).padStart(2, '0');
+const modes = [
+  ['solid', 'solid', Palette],
+  ['breath', 'breathing', Wind],
+  ['cycle', 'flow', Waves],
+  ['music', 'rhythm', AudioLines],
+] as const;
+const bands = {
+  pop: [1, 3, 2],
+  jazz: [3, 1, 2],
+  rock: [5, -2, 4],
+  classical: [0, 0, 0],
+  bass: [7, 0, -1],
+  symphony: [2, 0, 3],
 };
+const presets = [
+  ['pop', 'eqPop'],
+  ['jazz', 'eqJazz'],
+  ['rock', 'eqRock'],
+  ['classical', 'eqClassical'],
+  ['bass', 'eqBass'],
+] as const;
 
-export default function MultimediaTab({ state, setState }: Props) {
-  // ─── Audio Player State ──────────────────────────────────────
-  const [currentSongIndex, setCurrentSongIndex] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
-  const [volume, setVolume] = useState(60);
-  const [repeatMode, setRepeatMode] = useState<'none' | 'all' | 'one'>('none');
-  const [isShuffle, setIsShuffle] = useState(false);
-  const [isHapticSync, setIsHapticSync] = useState(false);
-  const [isDraggingProgress, setIsDraggingProgress] = useState(false);
+const patterns = {
+  pop: [7, 13, 21, 15, 9],
+  jazz: [17, 10, 15, 9, 19],
+  rock: [19, 12, 6, 14, 21],
+  classical: [8, 16, 10, 16, 8],
+  bass: [21, 17, 12, 8, 5],
+};
+const moods = [
+  ['readingLight', BookOpen, '#ffe2ac', 82, 'solid', 'classical'],
+  ['movieLight', Clapperboard, '#5986ff', 38, 'solid', 'bass'],
+  ['duskLight', Moon, '#bf84f6', 48, 'breath', 'jazz'],
+] as const;
+function MultimediaTab({ state, setState, notify }: TabProps) {
+  const { language: l, connected, rgb, audio } = state;
+  const [modal, show] = useState<'moodScenes' | 'queue'>();
+  const resume = useRef(true);
+  const previousVolume = useRef(55);
+  const player = useRef<HTMLAudioElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const graph = useRef<{
+    ctx: AudioContext;
+    filters: BiquadFilterNode[];
+    meter: AnalyserNode;
+    gain: GainNode;
+  }>(null);
+  const lamp = useRef<HTMLDivElement>(null);
+  const [queue, setQueue] = useState<File[]>([]);
+  const [index, setIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [loop, setLoop] = useState(0);
+  const track = queue[index];
+  const blocked = !connected || state.locked;
+  const patch = (data: Partial<typeof rgb>) => setState((s) => ({ ...s, rgb: { ...s.rgb, ...data } }));
+  const sound = (data: Partial<typeof audio>) => setState((s) => ({ ...s, audio: { ...s.audio, ...data } }));
 
-  // ─── Lighting State ──────────────────────────────────────────
-  const [isLightOn, setIsLightOn] = useState(true);
-  const [lightMode, setLightMode] = useState<'solid'|'breathing'|'flow'|'rhythm'>('solid');
-  const [lightColor, setLightColor] = useState('hsl(210, 100%, 50%)');
-  const [isDragging, setIsDragging] = useState(false);
-  const wheelRef = useRef<HTMLDivElement>(null);
-
-  const currentSong = playlist[currentSongIndex];
-  const progress = Math.min((elapsed / currentSong.duration) * 100, 100);
-  const currentLyricIndex = Math.min(
-    Math.floor((elapsed / currentSong.duration) * currentSong.lyrics.length),
-    currentSong.lyrics.length - 1
-  );
-
-  // ─── Progress Animation ──────────────────────────────────────
-  useEffect(() => {
-    if (!isPlaying || isDraggingProgress) return;
-    const timer = setInterval(() => {
-      setElapsed(prev => {
-        const next = prev + 0.05;
-        return next >= currentSong.duration ? currentSong.duration : next;
+  function initGraph() {
+    if (!graph.current && window.AudioContext) {
+      const ctx = new AudioContext();
+      const source = ctx.createMediaElementSource(player.current!);
+      const filters = (['lowshelf', 'peaking', 'highshelf'] as const).map((type, i) => {
+        const filter = ctx.createBiquadFilter();
+        filter.type = type;
+        filter.frequency.value = [180, 1200, 6000][i];
+        filter.gain.value = bands[audio.preset][i];
+        return filter;
       });
-    }, 50);
-    return () => clearInterval(timer);
-  }, [isPlaying, isDraggingProgress, currentSong.duration, currentSongIndex]);
-
-  // ─── Handle Song End ─────────────────────────────────────────
+      const gain = ctx.createGain();
+      gain.gain.value = audio.volume / 100;
+      player.current!.volume = 1;
+      const meter = ctx.createAnalyser();
+      meter.fftSize = 256;
+      source
+        .connect(filters[0])
+        .connect(filters[1])
+        .connect(filters[2])
+        .connect(gain)
+        .connect(meter)
+        .connect(ctx.destination);
+      graph.current = { ctx, filters, meter, gain };
+    }
+    void graph.current?.ctx.resume().catch(() => notify(t(l, 'audioError')));
+  }
+  useEffect(
+    () => () => {
+      void graph.current?.ctx.close();
+    },
+    [],
+  );
   useEffect(() => {
-    if (elapsed < currentSong.duration || !isPlaying) return;
-
-    if (repeatMode === 'one') {
-      setElapsed(0);
+    const el = player.current!;
+    if (graph.current)
+      graph.current.gain.gain.setTargetAtTime(audio.volume / 100, graph.current.ctx.currentTime, 0.015);
+    else el.volume = audio.volume / 100;
+    graph.current?.filters.forEach((filter, i) => (filter.gain.value = bands[audio.preset][i]));
+  }, [audio]);
+  useEffect(() => {
+    if (!track) return;
+    const el = player.current!;
+    const url = URL.createObjectURL(track);
+    el.src = url;
+    setDuration(0);
+    setProgress(0);
+    if (resume.current)
+      void el.play().catch(() => {
+        if (el.getAttribute('src') === url) setPlaying(false);
+      });
+    resume.current = true;
+    return () => {
+      el.pause();
+      el.removeAttribute('src');
+      URL.revokeObjectURL(url);
+    };
+  }, [track]);
+  useEffect(() => {
+    if (
+      !playing ||
+      !rgb.enabled ||
+      rgb.mode !== 'music' ||
+      state.activeTab !== 'multimedia' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      !graph.current
+    )
+      return;
+    const meter = graph.current.meter;
+    const data = new Uint8Array(meter.frequencyBinCount);
+    const id = setInterval(() => {
+      if (document.hidden) return;
+      meter.getByteFrequencyData(data);
+      const energy = (data[1] + data[2] + data[3] + data[4]) / 4;
+      lamp.current?.style.setProperty('--beat', String(0.2 + energy / 320));
+    }, 65);
+    return () => {
+      clearInterval(id);
+      lamp.current?.style.removeProperty('--beat');
+    };
+  }, [playing, rgb.enabled, rgb.mode, state.activeTab]);
+  function play() {
+    if (!track) {
+      picker.current?.click();
       return;
     }
-
-    let nextIndex: number;
-    if (isShuffle) {
-      do { nextIndex = Math.floor(Math.random() * playlist.length); }
-      while (nextIndex === currentSongIndex && playlist.length > 1);
-    } else {
-      nextIndex = currentSongIndex + 1;
-    }
-
-    if (nextIndex >= playlist.length) {
-      if (repeatMode === 'all') {
-        setCurrentSongIndex(0);
-        setElapsed(0);
-      } else {
-        setIsPlaying(false);
-        setElapsed(0);
-      }
-    } else {
-      setCurrentSongIndex(nextIndex);
-      setElapsed(0);
-    }
-  }, [elapsed]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // ─── Global pointer-up listener for progress drag ────────────
-  useEffect(() => {
-    if (!isDraggingProgress) return;
-    const handleUp = () => setIsDraggingProgress(false);
-    window.addEventListener('pointerup', handleUp);
-    window.addEventListener('touchend', handleUp);
-    return () => {
-      window.removeEventListener('pointerup', handleUp);
-      window.removeEventListener('touchend', handleUp);
-    };
-  }, [isDraggingProgress]);
-
-  // ─── Next / Previous ─────────────────────────────────────────
-  const playNext = useCallback(() => {
-    let nextIndex: number;
-    if (isShuffle) {
-      do { nextIndex = Math.floor(Math.random() * playlist.length); }
-      while (nextIndex === currentSongIndex && playlist.length > 1);
-    } else {
-      nextIndex = currentSongIndex + 1;
-      if (nextIndex >= playlist.length) nextIndex = repeatMode === 'all' ? 0 : 0;
-    }
-    setCurrentSongIndex(nextIndex);
-    setElapsed(0);
-  }, [isShuffle, currentSongIndex, repeatMode]);
-
-  const playPrev = useCallback(() => {
-    if (elapsed > 3) {
-      setElapsed(0);
+    const el = player.current!;
+    if (!el.paused) {
+      el.pause();
       return;
     }
-    let prevIndex: number;
-    if (isShuffle) {
-      do { prevIndex = Math.floor(Math.random() * playlist.length); }
-      while (prevIndex === currentSongIndex && playlist.length > 1);
-    } else {
-      prevIndex = currentSongIndex - 1;
-      if (prevIndex < 0) prevIndex = playlist.length - 1;
+    initGraph();
+    void el.play().catch(() => notify(t(l, 'audioError')));
+  }
+  function next(delta: number) {
+    if (delta === 1 && loop === 2 && queue.length > 1)
+      delta = 1 + Math.floor(Math.random() * (queue.length - 1));
+    if (queue.length <= 1) {
+      player.current!.currentTime = 0;
+      void player.current!.play().catch(() => notify(t(l, 'audioError')));
+    } else setIndex((i) => (i + delta + queue.length) % queue.length);
+  }
+  function remove(i: number) {
+    if (i === index) resume.current = playing;
+    if (queue.length <= 2 && loop === 2) setLoop(0);
+    if (queue.length === 1) {
+      setPlaying(false);
+      setProgress(0);
+      setDuration(0);
+      setLoop(0);
+      show(undefined);
     }
-    setCurrentSongIndex(prevIndex);
-    setElapsed(0);
-  }, [elapsed, isShuffle, currentSongIndex]);
-
-  // ─── Color Wheel Handlers ────────────────────────────────────
-  const updateColorFromEvent = (e: React.MouseEvent | React.TouchEvent | MouseEvent | TouchEvent) => {
-    if (!isLightOn) return;
-    let clientX: number, clientY: number;
-    if ('touches' in e) {
-        clientX = e.touches[0].clientX;
-        clientY = e.touches[0].clientY;
-    } else {
-        clientX = (e as MouseEvent).clientX;
-        clientY = (e as MouseEvent).clientY;
-    }
-
-    if (!wheelRef.current) return;
-    const rect = wheelRef.current.getBoundingClientRect();
-    const x = clientX - rect.left - rect.width / 2;
-    const y = clientY - rect.top - rect.height / 2;
-    const angle = Math.atan2(y, x);
-    let hue = (angle * 180) / Math.PI + 90;
-    if (hue < 0) hue += 360;
-    setLightColor(`hsl(${Math.round(hue)}, 100%, 50%)`);
-  };
-
-  const handlePointerDown = (e: React.MouseEvent | React.TouchEvent) => {
-    setIsDragging(true);
-    updateColorFromEvent(e);
-  };
-
-  useEffect(() => {
-    const handleGlobalPointerMove = (e: MouseEvent | TouchEvent) => {
-        if (isDragging) updateColorFromEvent(e);
-    };
-    const handleGlobalPointerUp = () => setIsDragging(false);
-    if (isDragging) {
-        window.addEventListener('mousemove', handleGlobalPointerMove);
-        window.addEventListener('touchmove', handleGlobalPointerMove, { passive: false });
-        window.addEventListener('mouseup', handleGlobalPointerUp);
-        window.addEventListener('touchend', handleGlobalPointerUp);
-    }
-    return () => {
-        window.removeEventListener('mousemove', handleGlobalPointerMove);
-        window.removeEventListener('touchmove', handleGlobalPointerMove);
-        window.removeEventListener('mouseup', handleGlobalPointerUp);
-        window.removeEventListener('touchend', handleGlobalPointerUp);
-    };
-  }, [isDragging]);
-
-  const lightEffects = [
-    { id: 'solid', label: t(state.language, 'solid') },
-    { id: 'breathing', label: t(state.language, 'breathing') },
-    { id: 'flow', label: t(state.language, 'flow') },
-    { id: 'rhythm', label: t(state.language, 'rhythm') }
-  ];
-
+    setQueue((files) => files.filter((_, j) => j !== i));
+    setIndex((old) => Math.max(0, Math.min(i < old ? old - 1 : old, queue.length - 2)));
+  }
+  const title = (file: File) => file.name.replace(/\.[^/.]+$/, '') || file.name;
+  const tone = presets.find(([key]) => key === audio.preset)?.[1] ?? 'eqPop';
   return (
-    <div className="h-full overflow-y-auto w-full flex flex-col pb-8">
-      {/* Header */}
-      <div className="px-4 pt-10 pb-4 shrink-0">
-        <h2 className="text-xl font-bold text-slate-800">{t(state.language, 'atmosphere')}</h2>
+    <>
+      <div className="headline">
+        <h1>{t(l, 'navMedia')}</h1>
+        <button
+          className="pill"
+          hidden={!state.model.features.rgb || !state.model.features.audio}
+          disabled={blocked}
+          onClick={() => show('moodScenes')}
+        >
+          <Sparkles size={17} />
+          {t(l, 'moodScenes')}
+        </button>
       </div>
-
-      {/* Content Area */}
-      <div className="flex-1 overflow-y-auto px-4 space-y-4 pb-8 z-20 overflow-x-hidden">
-
-        {/* Light Settings */}
-        <div className="bg-white rounded-[20px] p-4 shadow-sm border border-slate-100">
-          <div className="flex justify-between items-center mb-6">
-            <h3 className="text-sm font-bold text-slate-800">{t(state.language, 'lightSettings')}</h3>
-            <div
-              onClick={() => setIsLightOn(!isLightOn)}
-              className="w-10 h-5 bg-slate-200 rounded-full relative cursor-pointer"
-            >
-               <div className={cn("absolute top-0.5 bottom-0.5 w-4 rounded-full transition-all shadow-sm", isLightOn ? "right-0.5 bg-blue-500" : "left-0.5 bg-slate-400")} />
+      {blocked && (
+        <button
+          className="banner"
+          onClick={() => setState((s) => ({ ...s, locked: false, connected: true }))}
+        >
+          {t(l, connected ? 'locked' : 'connect')}
+          <ChevronRight size={18} />
+        </button>
+      )}
+      <div className="columns media-layout">
+        <section className="panel lighting" hidden={!state.model.features.rgb}>
+          <div
+            className="light-scene"
+            data-lit={rgb.enabled}
+            ref={lamp}
+            data-mode={rgb.mode}
+            style={
+              { '--light': rgb.color, '--power': rgb.enabled ? rgb.brightness / 100 : 0 } as CSSProperties
+            }
+          >
+            <div className="room-frame" aria-hidden>
+              <img
+                style={
+                  state.model.engine === 'native'
+                    ? undefined
+                    : { backgroundImage: 'url(' + './room.webp' + ')', backgroundSize: 'cover' }
+                }
+                src={state.model.engine === 'native' ? './lounge.webp' : state.model.photo || './room.webp'}
+                alt=""
+              />
+              <div className="room-wash">
+                <div className="floor-led" />
+              </div>
+            </div>
+            <div className="row lamp-title">
+              <h2>
+                <Lightbulb size={19} />
+                {t(l, 'ambient')}
+              </h2>
+              <button
+                role="switch"
+                className="toggle"
+                aria-label={t(l, 'ambient')}
+                aria-checked={rgb.enabled}
+                disabled={blocked}
+                onClick={() => patch({ enabled: !rgb.enabled })}
+              />
             </div>
           </div>
-
-          {/* Color Wheel Controller */}
-          <div className="flex justify-center mb-8 relative">
-            <div
-              ref={wheelRef}
-              onMouseDown={(e) => isLightOn && handlePointerDown(e)}
-              onTouchStart={(e) => isLightOn && handlePointerDown(e)}
-              className={cn(
-                "w-48 h-48 rounded-full shadow-inner relative transition-all duration-500",
-                isLightOn ? "cursor-pointer touch-none" : "grayscale saturate-0 opacity-50 cursor-not-allowed"
+          <div className="lamp-tools">
+            <div className="light-modes">
+              {modes
+                .filter(([mode]) => mode !== 'music' || state.model.features.audio)
+                .map(([mode, key, Icon]) => (
+                  <button
+                    key={key}
+                    disabled={blocked || !rgb.enabled}
+                    aria-pressed={rgb.mode === mode}
+                    onClick={() => patch({ mode })}
+                  >
+                    <Icon size={20} />
+                    {t(l, key)}
+                  </button>
+                ))}
+            </div>
+            {rgb.mode === 'music' && rgb.enabled && (
+              <button
+                className="beat-hint"
+                onClick={() => {
+                  if (!track) picker.current?.click();
+                  else if (!playing) play();
+                  else show('queue');
+                }}
+              >
+                <AudioLines size={17} />
+                {t(l, playing ? 'beatOn' : 'waitingBeat')}
+                <ChevronRight size={16} />
+              </button>
+            )}
+            <ColorPicker
+              color={rgb.color}
+              change={(color) => patch({ color })}
+              disabled={blocked || !rgb.enabled}
+              language={l}
+            />
+            <div className="brightness">
+              <div className="row">
+                <b>
+                  <Sun size={18} />
+                  {t(l, 'brightness')}
+                </b>
+                <span>{rgb.enabled ? rgb.brightness + '%' : t(l, 'off')}</span>
+              </div>
+              <Slider
+                label={t(l, 'brightness')}
+                unit="%"
+                values={[rgb.brightness]}
+                disabled={blocked || !rgb.enabled}
+                onSet={(brightness) => patch({ brightness })}
+              />
+            </div>
+          </div>
+        </section>
+        <section className="panel audio-panel" hidden={!state.model.features.audio}>
+          <input
+            type="file"
+            hidden
+            ref={picker}
+            accept="audio/*"
+            multiple
+            onChange={(e) => {
+              const files = Array.from(e.target.files || []);
+              e.target.value = '';
+              if (!files.length) return;
+              if (!track) {
+                initGraph();
+                setIndex(0);
+                resume.current = true;
+              }
+              setQueue((q) => [...q, ...files]);
+            }}
+          />
+          <audio
+            ref={player}
+            loop={loop === 1}
+            onTimeUpdate={(e) => setProgress(e.currentTarget.currentTime)}
+            onDurationChange={(e) =>
+              setDuration(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)
+            }
+            onPlaying={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            onError={(e) => {
+              if (e.currentTarget.hasAttribute('src')) {
+                setPlaying(false);
+                notify(t(l, 'audioError'));
+              }
+            }}
+            onEnded={() => next(1)}
+          />
+          <div className="row sound-head">
+            <h2>
+              <AudioLines size={20} />
+              {t(l, playing ? 'nowPlaying' : 'localAudio')}
+            </h2>
+            {track && (
+              <button className="text-btn" onClick={() => show('queue')}>
+                <ListMusic size={18} />
+                {t(l, 'queue')} · {queue.length}
+              </button>
+            )}
+          </div>
+          <div className={'sleeve-area' + (track ? ' loaded' : '')}>
+            <div className="album" aria-hidden>
+              <div className={'record' + (playing && state.activeTab === 'multimedia' ? ' spinning' : '')} />
+              <svg viewBox="0 0 120 120" fill="none">
+                <defs>
+                  <linearGradient id="dawn" x2="0" y2="1">
+                    <stop stopColor="#884229" />
+                    <stop offset=".6" stopColor="#ffa96a" />
+                    <stop offset="1" stopColor="#ffe5ba" />
+                  </linearGradient>
+                </defs>
+                <path fill="url(#dawn)" d="M0 0H120V120H0Z" />
+                <circle cx="74" cy="42" r="21" fill="#ffe3b0" />
+                <path fill="#c5693e" d="M0 51Q25 45 45 60 T97 54 L120 41 V120 H0Z" />
+                <path fill="#95452c" d="M0 86Q30 61 65 67T120 58V120H0Z" />
+                <path fill="#562721" d="M0 68Q21 70 48 85T120 78V120H0Z" />
+                <path fill="#321e20" d="M0 106C50 119 88 76 120 85V120H0Z" />
+                {Array.from({ length: 10 }, (_, i) => (
+                  <path
+                    key={i}
+                    d="M-2 78C38 72 69 133 127 87"
+                    transform={'translate(0 ' + i * 2.2 + ')'}
+                    stroke="#e6aa77"
+                    strokeOpacity=".44"
+                    strokeWidth=".55"
+                  />
+                ))}
+              </svg>
+            </div>
+            <div className="track-info">
+              {track ? (
+                <>
+                  <b title={track.name}>{title(track)}</b>
+                  <small>
+                    {index + 1} / {queue.length} · {t(l, tone)}
+                  </small>
+                </>
+              ) : (
+                <>
+                  <button className="primary import-song" onClick={() => picker.current?.click()}>
+                    <FolderOpen size={18} />
+                    {t(l, 'files')}
+                  </button>
+                  <small>{t(l, 'source')}</small>
+                </>
               )}
-              style={{ background: 'conic-gradient(red, yellow, lime, cyan, blue, magenta, red)' }}
-            >
-              <div className="absolute inset-8 bg-white rounded-full flex flex-col items-center justify-center shadow-lg border border-slate-50">
-                 <div className="w-10 h-10 rounded-full mb-1 border-2 border-slate-200 transition-colors" style={{ backgroundColor: isLightOn ? lightColor : '#e2e8f0' }} />
-                 <span className="text-[10px] text-slate-400 font-bold tracking-wider">{t(state.language, 'selectedColor')}</span>
-              </div>
             </div>
           </div>
-
-          <div className="space-y-4">
-             <div className="grid grid-cols-4 gap-2">
-               {lightEffects.map((effect) => (
-                 <button
-                  key={effect.id}
-                  onClick={() => setLightMode(effect.id as any)}
-                  className={cn(
-                    "py-2 rounded-xl text-xs font-bold transition-all border",
-                    lightMode === effect.id ? "bg-slate-900 text-white border-slate-900" : "bg-slate-50 text-slate-500 border-slate-100 hover:bg-slate-100"
-                  )}>
-                   {effect.label}
-                 </button>
-               ))}
-             </div>
-          </div>
-        </div>
-
-        {/* Audio Player */}
-        <div className="bg-white rounded-[20px] p-5 shadow-sm border border-slate-100 mb-6">
-          <div className="flex items-center justify-between mb-4">
-             <div className="text-xs font-bold text-slate-400 tracking-wider">{t(state.language, 'nowPlaying')}</div>
-             <div className="flex items-center gap-1.5">
-               <span className="text-[10px] text-slate-300 font-bold">{currentSongIndex + 1}/{playlist.length}</span>
-               <button className="w-8 h-8 rounded-full bg-slate-50 flex items-center justify-center text-slate-400 hover:text-slate-600">
-                 <ListMusic size={16} />
-               </button>
-             </div>
-          </div>
-
-          <div className="flex items-center gap-4 mb-5">
-            {/* Album Art */}
-            <div className={cn(
-              "w-20 h-20 bg-gradient-to-br rounded-2xl flex items-center justify-center shrink-0 shadow-sm border border-slate-100 overflow-hidden relative",
-              currentSong.coverGradient
-            )}>
-               <Music className="text-white/60 absolute" size={32} />
-               <motion.div
-                 animate={{ rotate: isPlaying ? 360 : 0 }}
-                 transition={{ duration: 10, repeat: Infinity, ease: 'linear' }}
-                 className="absolute inset-2 border-2 border-dashed border-white/30 rounded-full"
-               />
-            </div>
-            <div className="flex-1 overflow-hidden">
-               <h3 className="text-base font-bold text-slate-800 truncate mb-0.5">{currentSong.title}</h3>
-               <div className="text-sm text-slate-400 font-medium truncate mb-2">{currentSong.artist}</div>
-
-               {/* Lyrics Display */}
-               <div className="w-full h-[48px] overflow-hidden relative">
-                 <AnimatePresence mode="wait">
-                   <motion.div
-                     key={currentLyricIndex}
-                     initial={{ opacity: 0, y: 6 }}
-                     animate={{ opacity: 1, y: 0 }}
-                     exit={{ opacity: 0, y: -6 }}
-                     transition={{ duration: 0.3, ease: 'easeOut' }}
-                     className="flex flex-col justify-center"
-                   >
-                     <p className="text-[9px] text-slate-300 h-[14px] leading-[14px] truncate">
-                       {currentLyricIndex > 0 ? currentSong.lyrics[currentLyricIndex - 1] : '\u00A0'}
-                     </p>
-                     <p className="text-[11px] text-blue-500 font-bold h-[16px] leading-[16px] truncate">
-                       {currentSong.lyrics[currentLyricIndex]}
-                     </p>
-                     <p className="text-[9px] text-slate-300 h-[14px] leading-[14px] truncate">
-                       {currentLyricIndex < currentSong.lyrics.length - 1 ? currentSong.lyrics[currentLyricIndex + 1] : '\u00A0'}
-                     </p>
-                   </motion.div>
-                 </AnimatePresence>
-               </div>
-            </div>
-          </div>
-
-          {/* Progress Bar */}
-          <div className="mb-5">
-             <div className="flex justify-between items-center text-[10px] font-bold text-slate-400 mb-2">
-                <span>{formatTime(elapsed)}</span>
-                <span>{formatTime(currentSong.duration)}</span>
-             </div>
-             <div className="w-full h-1.5 relative flex items-center">
-                <div className="absolute inset-x-0 h-1.5 bg-slate-100 rounded-full overflow-hidden pointer-events-none">
-                  <div className="absolute top-0 left-0 h-full bg-blue-500 rounded-full" style={{ width: `${progress}%` }} />
-                </div>
+          {track && (
+            <>
+              <div className="row timeline">
+                <small>{clock(progress)}</small>
                 <input
-                  type="range" min="0" max="100" step="0.1"
+                  type="range"
+                  className="seek"
+                  style={{ '--fill': (duration ? (progress / duration) * 100 : 0) + '%' } as CSSProperties}
+                  aria-label={t(l, 'nowPlaying')}
+                  min={0}
+                  max={duration || 1}
+                  step=".1"
                   value={progress}
+                  disabled={!duration}
                   onChange={(e) => {
-                    const val = parseFloat(e.target.value);
-                    setElapsed((val / 100) * currentSong.duration);
+                    player.current!.currentTime = e.target.valueAsNumber;
+                    setProgress(e.target.valueAsNumber);
                   }}
-                  onPointerDown={() => setIsDraggingProgress(true)}
-                  className="w-full absolute inset-0 opacity-0 cursor-pointer z-10"
                 />
-                <div
-                  className="absolute w-3 h-3 bg-white border-2 border-blue-500 rounded-full top-1/2 -translate-y-1/2 shadow-sm pointer-events-none"
-                  style={{ left: `calc(${progress}% - 6px)` }}
-                />
-             </div>
-          </div>
-
-          {/* Playback Controls */}
-          <div className="flex justify-between items-center mb-6">
-            <button
-              onClick={() => setIsShuffle(!isShuffle)}
-              className={cn("active:scale-95 transition-colors", isShuffle ? "text-blue-500" : "text-slate-300")}
-            >
-              <Shuffle size={20} />
-            </button>
-            <div className="flex items-center gap-6">
-              <button
-                onClick={playPrev}
-                className="text-slate-400 hover:text-slate-600 active:scale-95 transition-transform"
-              >
-                <SkipBack size={24} fill="currentColor" />
-              </button>
-              <button
-                onClick={() => setIsPlaying(!isPlaying)}
-                className="w-16 h-16 bg-slate-900 text-white rounded-full flex items-center justify-center shadow-xl active:scale-95 transition-all hover:bg-slate-800"
-              >
-                 {isPlaying ? <Pause size={28} fill="currentColor" /> : <Play size={28} fill="currentColor" className="ml-1" />}
-              </button>
-              <button
-                onClick={playNext}
-                className="text-slate-400 hover:text-slate-600 active:scale-95 transition-transform"
-              >
-                <SkipForward size={24} fill="currentColor" />
-              </button>
-            </div>
-            <button
-              onClick={() => setRepeatMode(prev => prev === 'none' ? 'all' : prev === 'all' ? 'one' : 'none')}
-              className={cn("active:scale-95 transition-colors relative", repeatMode !== 'none' ? "text-blue-500" : "text-slate-300")}
-            >
-              {repeatMode === 'one' ? <Repeat1 size={20} /> : <Repeat size={20} />}
-              {repeatMode !== 'none' && <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-blue-500" />}
-            </button>
-          </div>
-
-          {/* Volume Control */}
-          <div className="flex items-center gap-3 px-3 py-3 bg-slate-50 rounded-xl mb-4">
-            <VolumeX size={16} className="text-slate-400 shrink-0" />
-            <div className="flex-1 h-1.5 relative flex items-center">
-               <div className="absolute inset-x-0 h-1.5 bg-slate-200 rounded-full overflow-hidden pointer-events-none">
-                 <div className="absolute top-0 left-0 h-full bg-slate-800 rounded-full" style={{ width: `${volume}%` }} />
-               </div>
-               <input
-                 type="range" min="0" max="100"
-                 value={volume}
-                 onChange={(e) => setVolume(parseInt(e.target.value))}
-                 className="w-full absolute inset-0 opacity-0 cursor-pointer z-10"
-               />
-               <div
-                 className="absolute w-4 h-4 bg-white border border-slate-200 rounded-full top-1/2 -translate-y-1/2 shadow-sm pointer-events-none flex items-center justify-center"
-                 style={{ left: `calc(${volume}% - 8px)` }}
-               >
-                  <div className="w-1 h-1 bg-slate-300 rounded-full" />
-               </div>
-            </div>
-            <Volume2 size={16} className="text-slate-600 shrink-0" />
-          </div>
-
-          {/* Sound Preferences */}
-          <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1 no-scrollbar">
-            {[{id:'pop',key:'eqPop'},{id:'jazz',key:'eqJazz'},{id:'rock',key:'eqRock'},{id:'bass',key:'eqBass'},{id:'classical',key:'eqClassical'}].map((eq) => (
-               <button
-                 key={eq.id}
-                 onClick={() => setState(p => ({ ...p, audio: { ...p.audio, preset: eq.id as any } }))}
-                 className={cn(
-                   "px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition-colors border",
-                   state.audio.preset === eq.id ? "bg-slate-900 border-slate-900 text-white" : "bg-white border-slate-200 text-slate-500 hover:bg-slate-50"
-                 )}
-               >
-                 {t(state.language, eq.key as any)}
-               </button>
-            ))}
-          </div>
-        </div>
-
-        {/* 4D Haptic Sync */}
-        <div className="bg-white rounded-[20px] p-4 shadow-sm border border-slate-100 flex items-center justify-between mb-8">
-           <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center text-blue-500">
-                 <Activity size={20} />
+                <small>{clock(duration)}</small>
               </div>
-              <div className="flex flex-col">
-                 <span className="text-sm font-bold text-slate-800">{t(state.language, 'hapticSync')}</span>
-                 <span className="text-[10px] font-bold text-slate-400">{t(state.language, 'hapticSyncDesc')}</span>
+              <div className="transport">
+                <button
+                  disabled={queue.length < 2}
+                  aria-pressed={loop === 2}
+                  aria-label={t(l, 'shuffle')}
+                  onClick={() => setLoop(loop === 2 ? 0 : 2)}
+                >
+                  <Shuffle size={18} />
+                </button>
+                <button aria-label={t(l, 'previous')} onClick={() => next(-1)}>
+                  <SkipBack size={21} fill="currentColor" />
+                </button>
+                <button className="primary" aria-label={t(l, 'play')} aria-pressed={playing} onClick={play}>
+                  {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+                </button>
+                <button aria-label={t(l, 'next')} onClick={() => next(1)}>
+                  <SkipForward size={21} fill="currentColor" />
+                </button>
+                <button
+                  aria-pressed={loop === 1}
+                  aria-label={t(l, 'repeatOne')}
+                  onClick={() => setLoop(loop === 1 ? 0 : 1)}
+                >
+                  {loop === 1 ? <Repeat1 size={18} /> : <Repeat size={18} />}
+                </button>
               </div>
-           </div>
-           <div
-             onClick={() => setIsHapticSync(!isHapticSync)}
-             className={cn("w-12 h-6 rounded-full relative cursor-pointer transition-colors shadow-inner", isHapticSync ? "bg-blue-500" : "bg-slate-200")}
-           >
-              <div className={cn("absolute top-0.5 bottom-0.5 w-5 rounded-full bg-white transition-all shadow-sm", isHapticSync ? "right-0.5" : "left-0.5")} />
-           </div>
-        </div>
-
+            </>
+          )}
+          <div className="mix-controls">
+            <div className="row volume-row">
+              <button
+                aria-label={t(l, audio.volume ? 'mute' : 'unmute')}
+                onClick={() => {
+                  if (audio.volume) previousVolume.current = audio.volume;
+                  sound({ volume: audio.volume ? 0 : previousVolume.current });
+                }}
+              >
+                {audio.volume ? <Volume2 size={20} /> : <VolumeX size={20} />}
+              </button>
+              <input
+                type="range"
+                className="seek"
+                min={0}
+                max={100}
+                style={{ '--fill': audio.volume + '%' } as CSSProperties}
+                aria-label={t(l, 'volume')}
+                value={audio.volume}
+                onChange={(e) => {
+                  if (audio.volume) previousVolume.current = audio.volume;
+                  sound({ volume: e.target.valueAsNumber });
+                }}
+              />
+              <span>{audio.volume}%</span>
+            </div>
+            <b>
+              <SlidersHorizontal size={17} />
+              {t(l, 'eq')}
+            </b>
+            <div className="tone-list">
+              {presets.map(([preset, key]) => (
+                <button key={preset} aria-pressed={audio.preset === preset} onClick={() => sound({ preset })}>
+                  <span aria-hidden>
+                    {patterns[preset].map((h, i) => (
+                      <i key={i} style={{ height: h }} />
+                    ))}
+                  </span>
+                  {t(l, key)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
       </div>
-    </div>
+      {modal && state.activeTab === 'multimedia' && (
+        <Dialog language={l} onClose={() => show(undefined)} title={t(l, modal)}>
+          {modal === 'moodScenes' ? (
+            <>
+              <p>{t(l, 'moodTip')}</p>
+              {moods.map(([key, Icon, color, brightness, mode, preset]) => (
+                <button
+                  key={key}
+                  className="mood-choice"
+                  disabled={blocked}
+                  onClick={() => {
+                    setState((s) => ({
+                      ...s,
+                      rgb: { enabled: true, color, brightness, mode },
+                      audio: { ...s.audio, preset },
+                    }));
+                    show(undefined);
+                  }}
+                >
+                  <span style={{ background: color }}>
+                    <Icon size={24} />
+                  </span>
+                  <span>
+                    <b>{t(l, key)}</b>
+                    <small>
+                      {t(l, modes.find((m) => m[0] === mode)![1])} · {brightness}% ·{' '}
+                      {t(l, presets.find((v) => v[0] === preset)![1])}
+                    </small>
+                  </span>
+                  {rgb.enabled &&
+                  rgb.color === color &&
+                  rgb.brightness === brightness &&
+                  rgb.mode === mode &&
+                  audio.preset === preset ? (
+                    <Check size={18} />
+                  ) : (
+                    <ChevronRight size={18} />
+                  )}
+                </button>
+              ))}
+            </>
+          ) : (
+            <>
+              <div className="playlist">
+                {queue.map((file, i) => (
+                  <div className="row" key={i}>
+                    <button
+                      aria-current={i === index ? 'true' : undefined}
+                      onClick={() => {
+                        if (i === index) {
+                          if (!playing) play();
+                        } else {
+                          resume.current = true;
+                          setIndex(i);
+                        }
+                        show(undefined);
+                      }}
+                    >
+                      {i === index ? <AudioLines size={17} /> : <small>{i + 1}</small>}
+                      <span>{title(file)}</span>
+                    </button>
+                    <button aria-label={t(l, 'remove') + ' ' + file.name} onClick={() => remove(i)}>
+                      <Trash2 size={17} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <button className="secondary" onClick={() => picker.current?.click()}>
+                <Plus size={19} />
+                {t(l, 'addAudio')}
+              </button>
+            </>
+          )}
+        </Dialog>
+      )}
+    </>
   );
 }
+
+// Keep playback alive without rebuilding the hidden player during seat gestures.
+export default memo(
+  MultimediaTab,
+  (prev, next) =>
+    prev.state.activeTab !== 'multimedia' &&
+    next.state.activeTab !== 'multimedia' &&
+    prev.state.audio === next.state.audio &&
+    prev.state.rgb === next.state.rgb &&
+    prev.state.language === next.state.language,
+);
