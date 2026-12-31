@@ -1,5 +1,6 @@
 import * as T from 'three';
 import type { Binding, CushionMotion } from '../types';
+import { suppression } from './cushionWeights';
 
 export const defaultCushion: CushionMotion = { slide: 9, rise: 18, sink: 11 };
 export function cushionSettings(b: Binding) {
@@ -55,6 +56,7 @@ export class CushionField {
     const k = this.profile;
     return {
       follow: w,
+      relief: k ? suppression(k.relief, (x + 1) * 0.5, t) * smooth(h, 0.38, 0.78) : 0,
       // For a low hinge, propagate seam displacement upwards without
       // rigidly rotating the whole foam block through the cushion.
       pinY: this.fold ? p.y : Math.min(p.y, this.seamY),
@@ -79,8 +81,14 @@ export class CushionField {
       tmp.y += p.y - w.pinY;
     }
     p.z += w.slide * forward;
-    p.y += w.rise * lift - w.sink * load;
+    // Only attenuate upward foam displacement. Preserve the pan's glide,
+    // compression, and the independent legrest attachment at the seam.
+    const rise = w.rise * lift - w.sink * load;
+    const originalY = p.y;
+    p.y += rise;
     if (w.follow) p.lerp(tmp, w.follow);
+    const available = Math.min(p.y - originalY, rise * (1 - w.follow));
+    p.y -= Math.max(0, available) * w.relief;
     return p;
   }
 }

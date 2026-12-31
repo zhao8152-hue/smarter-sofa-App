@@ -38,6 +38,7 @@ import {
   Focus,
 } from 'lucide-react';
 import { sample, sampleUrl } from '../studio/catalog';
+import { ReliefBrush, useRelief } from '../studio/reliefBrush';
 import { CushionControls } from '../studio/CushionControls';
 import { fromSeatFront } from '../studio/mechanics';
 import { loadRig, newProduct, problem, profile, type Rig } from '../studio/binding';
@@ -65,6 +66,7 @@ type Surface = {
   tag: React.RefObject<HTMLDivElement>;
   grid: boolean;
   paint?: PaintState;
+  reliefTool?: ReturnType<typeof useRelief>['tool'];
   wire: boolean;
   m: ModelConfig;
   rig: Rig;
@@ -87,6 +89,7 @@ function Preview({
   tag,
   grid,
   paint,
+  reliefTool,
   wire,
   m,
   rig,
@@ -194,11 +197,12 @@ function Preview({
       const hit = ray.ray.intersectPlane(plane, new T.Vector3());
       return hit ? point(hit.applyMatrix4(inv)) : p;
     };
-  });
+  }, -1);
   return (
     <>
       <Lights rig={rig} />
       <Brush rig={rig} paint={paint} wire={wire} />
+      {reliefTool && <ReliefBrush rig={rig} tool={reliefTool} />}
       <Ground rig={rig} grid={grid} />
       <Selection object={pick ? rig.nodes.get(pos(m, index, role)) : undefined} tag={tag} />
       <primitive object={rig.root} dispose={null} />
@@ -422,7 +426,7 @@ export default function Studio({
   useEffect(() => {
     read(initial.bytes).then((r) => {
       const demo = new URLSearchParams(location.search).get('demo');
-      if (!r || initial !== sample || (demo !== 'front' && demo !== 'cushion')) return;
+      if (!r || initial !== sample || (demo !== 'front' && demo !== 'cushion' && demo !== 'relief')) return;
       pair(demo === 'cushion');
       const preview = structuredClone(initial);
       for (const b of preview.seats.slice(0, demo === 'cushion' ? 2 : 1)) {
@@ -432,9 +436,10 @@ export default function Studio({
       set(preview);
       page(1);
       focus('legAngle');
-      if (demo === 'cushion') turn(-0.65, 0.395);
+      if (demo === 'relief') turn(-0.67, 0.54);
+      else if (demo === 'cushion') turn(-0.65, 0.395);
       else turn(-0.48);
-      seek(0.5);
+      seek(demo === 'relief' ? 1 : 0.5);
     });
     return () => {
       epoch.current++;
@@ -485,6 +490,24 @@ export default function Studio({
       wait(false);
     }
   }
+  const relief = useRelief(
+    b,
+    bind,
+    rig,
+    tab === 1 && !!b.seat && !!joint && (motor === 'headAngle' || motor === 'legAngle'),
+    () => {
+      play(false);
+      setOrbitOnly(false);
+      place('pivot');
+      if (!u) seek(0.9);
+    },
+  );
+  // Comparison affects only the viewport, never the saved/exported profile.
+  const shown = useMemo(() => {
+    if (!relief.compare || !b.motion) return m;
+    const motion = { ...b.motion, relief: undefined };
+    return { ...m, seats: m.seats.map((seat, i) => (i === index ? { ...seat, motion } : seat)) };
+  }, [m, index, b, relief.compare]);
   const cal = useCalibration({
     m,
     rig,
@@ -492,7 +515,7 @@ export default function Studio({
     motor,
     mark,
     u,
-    active: tab === 1 && !focusView,
+    active: tab === 1 && !focusView && !relief.tool,
     stop,
     place,
     change: changeJoint,
@@ -526,7 +549,7 @@ export default function Studio({
   const parent = rig?.ids.get(rig.nodes.get(node)?.parent);
   const total = useMemo(() => (reduced.visible ? countFaces(reduced.visible) : 0), [reduced.visible]);
   const bound = (Object.keys(keys) as Role[]).filter((k) => pos(m, index, k)).length;
-  const editing = !focusView && !!paint;
+  const editing = !focusView && (!!paint || !!relief.tool);
   useLayoutEffect(() => {
     view.orbitOnly = editing && orbitOnly;
   }, [view, editing, orbitOnly]);
@@ -553,6 +576,7 @@ export default function Studio({
       )
         return;
       if (e.key === 'Escape') {
+        relief.close();
         setOrbitOnly(false);
         expand(false);
         return;
@@ -714,10 +738,12 @@ export default function Studio({
                     <Preview
                       tag={tag}
                       capture={capture}
+                      reliefTool={focusView || relief.compare ? undefined : relief.tool}
                       diagram={cal.diagram}
                       grid={grid}
                       coupled={coupled && tab === 1}
-                      {...{ m, index, view, motor, u, marker, drag, pin, projection }}
+                      m={shown}
+                      {...{ index, view, motor, u, marker, drag, pin, projection }}
                       rig={reduced.visible}
                       wire={tab === 4 ? split.wire : reduced.wire}
                       pickSource={focusView ? undefined : split.pickSource}
@@ -1024,146 +1050,151 @@ export default function Studio({
                       pair={pair}
                     />
                   )}
-                  {cal.tools}
-                  {marker && (
-                    <XYZ
-                      p={marker.point}
-                      set={(p) => {
-                        stop();
-                        move(p);
-                      }}
-                    />
-                  )}
-                  {showFx ? (
+                  {relief.panel}
+                  {!relief.tool && (
                     <>
-                      <Numeric
-                        label="特效宽度"
-                        n={b.width}
-                        change={(width) => bind({ ...b, width })}
-                        min={0.000001}
-                        step={0.01}
-                      />
-                    </>
-                  ) : (
-                    joint &&
-                    d && (
-                      <>
-                        <h2>轴线与驱动</h2>
-                        <div className="st-fields">
-                          <label>
-                            旋转轴
-                            <select
-                              aria-label="旋转轴"
-                              value={joint.direction ? 'custom' : joint.axis}
-                              onChange={(e) => {
-                                stop();
-                                if (e.target.value === 'custom') {
-                                  place('axisEnd');
-                                  changeJoint({
-                                    direction: point(
-                                      new T.Vector3().setComponent(
-                                        'xyz'.indexOf(joint.axis),
-                                        rig.size.y * 0.23,
-                                      ),
-                                    ),
-                                  });
-                                } else
-                                  changeJoint({
-                                    axis: e.target.value as Joint['axis'],
-                                    direction: undefined,
-                                  });
-                              }}
-                            >
-                              <option value="custom">两点定轴</option>
-                              {['x', 'y', 'z'].map((k) => (
-                                <option key={k} value={k}>
-                                  {k.toUpperCase()} 轴
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label>
-                            方向
-                            <select
-                              value={Number(joint.mechanism ? joint.mechanism.retract : joint.reverse)}
-                              onChange={(e) => {
-                                stop();
-                                if (joint.mechanism) cal.refine({ retract: !!+e.target.value });
-                                else changeJoint({ reverse: !!+e.target.value });
-                              }}
-                            >
-                              <option value="0">{joint.mechanism ? '伸出' : '正向'}</option>
-                              <option value="1">{joint.mechanism ? '缩回' : '反向'}</option>
-                            </select>
-                          </label>
-                        </div>
-                        {joint.mechanism ? (
-                          <div className="st-fields">
-                            <Numeric
-                              label="模型单位 · mm / 单位"
-                              n={joint.mechanism.units}
-                              min={0.001}
-                              step={1}
-                              change={(units) => cal.refine({ units })}
-                            />
-                          </div>
-                        ) : (
+                      {cal.tools}
+                      {marker && (
+                        <XYZ
+                          p={marker.point}
+                          set={(p) => {
+                            stop();
+                            move(p);
+                          }}
+                        />
+                      )}
+                      {showFx ? (
+                        <>
+                          <Numeric
+                            label="特效宽度"
+                            n={b.width}
+                            change={(width) => bind({ ...b, width })}
+                            min={0.000001}
+                            step={0.01}
+                          />
+                        </>
+                      ) : (
+                        joint &&
+                        d && (
                           <>
-                            <small>全行程位移</small>
-                            <XYZ p={joint.travel} set={(travel) => changeJoint({ travel })} />
+                            <h2>轴线与驱动</h2>
+                            <div className="st-fields">
+                              <label>
+                                旋转轴
+                                <select
+                                  aria-label="旋转轴"
+                                  value={joint.direction ? 'custom' : joint.axis}
+                                  onChange={(e) => {
+                                    stop();
+                                    if (e.target.value === 'custom') {
+                                      place('axisEnd');
+                                      changeJoint({
+                                        direction: point(
+                                          new T.Vector3().setComponent(
+                                            'xyz'.indexOf(joint.axis),
+                                            rig.size.y * 0.23,
+                                          ),
+                                        ),
+                                      });
+                                    } else
+                                      changeJoint({
+                                        axis: e.target.value as Joint['axis'],
+                                        direction: undefined,
+                                      });
+                                  }}
+                                >
+                                  <option value="custom">两点定轴</option>
+                                  {['x', 'y', 'z'].map((k) => (
+                                    <option key={k} value={k}>
+                                      {k.toUpperCase()} 轴
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label>
+                                方向
+                                <select
+                                  value={Number(joint.mechanism ? joint.mechanism.retract : joint.reverse)}
+                                  onChange={(e) => {
+                                    stop();
+                                    if (joint.mechanism) cal.refine({ retract: !!+e.target.value });
+                                    else changeJoint({ reverse: !!+e.target.value });
+                                  }}
+                                >
+                                  <option value="0">{joint.mechanism ? '伸出' : '正向'}</option>
+                                  <option value="1">{joint.mechanism ? '缩回' : '反向'}</option>
+                                </select>
+                              </label>
+                            </div>
+                            {joint.mechanism ? (
+                              <div className="st-fields">
+                                <Numeric
+                                  label="模型单位 · mm / 单位"
+                                  n={joint.mechanism.units}
+                                  min={0.001}
+                                  step={1}
+                                  change={(units) => cal.refine({ units })}
+                                />
+                              </div>
+                            ) : (
+                              <>
+                                <small>全行程位移</small>
+                                <XYZ p={joint.travel} set={(travel) => changeJoint({ travel })} />
+                              </>
+                            )}
+                            <h2>推杆参数 · 各座共用</h2>
+                            {joint.mechanism && (
+                              <p className="st-hint">
+                                起始与终点为 APP 指令刻度。实际转角由安装点和行程决定。模型以米为单位时填
+                                1000，毫米填 1。
+                              </p>
+                            )}
+                            <div className="st-fields">
+                              <Numeric
+                                label="起始 °"
+                                n={limits[0]}
+                                min={0}
+                                max={179}
+                                change={(n) => changeRange([n, limits[1]])}
+                              />
+                              <Numeric
+                                label="终点 °"
+                                n={limits[1]}
+                                min={1}
+                                max={180}
+                                change={(n) => changeRange([limits[0], n])}
+                              />
+                            </div>
+                            <div className="st-fields">
+                              <Numeric
+                                label="行程 mm"
+                                n={d.stroke}
+                                min={1}
+                                max={1000}
+                                change={(stroke) => changeDrive({ stroke })}
+                              />
+                              <Numeric
+                                label="速度 mm/s"
+                                n={d.speed}
+                                min={1}
+                                max={500}
+                                change={(speed) => changeDrive({ speed })}
+                              />
+                              {!joint.mechanism && (
+                                <Numeric
+                                  label="半程角度 %"
+                                  n={Math.round(d.mid * 100)}
+                                  min={5}
+                                  max={95}
+                                  change={(n) => changeDrive({ mid: n / 100 })}
+                                />
+                              )}
+                            </div>
+                            {cal.extras}
                           </>
-                        )}
-                        <h2>推杆参数 · 各座共用</h2>
-                        {joint.mechanism && (
-                          <p className="st-hint">
-                            起始与终点为 APP 指令刻度。实际转角由安装点和行程决定。模型以米为单位时填
-                            1000，毫米填 1。
-                          </p>
-                        )}
-                        <div className="st-fields">
-                          <Numeric
-                            label="起始 °"
-                            n={limits[0]}
-                            min={0}
-                            max={179}
-                            change={(n) => changeRange([n, limits[1]])}
-                          />
-                          <Numeric
-                            label="终点 °"
-                            n={limits[1]}
-                            min={1}
-                            max={180}
-                            change={(n) => changeRange([limits[0], n])}
-                          />
-                        </div>
-                        <div className="st-fields">
-                          <Numeric
-                            label="行程 mm"
-                            n={d.stroke}
-                            min={1}
-                            max={1000}
-                            change={(stroke) => changeDrive({ stroke })}
-                          />
-                          <Numeric
-                            label="速度 mm/s"
-                            n={d.speed}
-                            min={1}
-                            max={500}
-                            change={(speed) => changeDrive({ speed })}
-                          />
-                          {!joint.mechanism && (
-                            <Numeric
-                              label="半程角度 %"
-                              n={Math.round(d.mid * 100)}
-                              min={5}
-                              max={95}
-                              change={(n) => changeDrive({ mid: n / 100 })}
-                            />
-                          )}
-                        </div>
-                        {cal.extras}
-                      </>
-                    )
+                        )
+                      )}
+                    </>
                   )}
                 </>
               ) : (

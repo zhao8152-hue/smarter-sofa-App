@@ -13,7 +13,7 @@
       "lumbar": [-0.27, 0, -0.12],
       "cushion": [-0.27, -0.07, 0.21],
       "width": 0.45,
-      "motion": { "slide": 9, "rise": 18, "sink": 11 },
+      "motion": { "slide": 9, "rise": 18, "sink": 11, "relief":"front" },
       "joints": {
         "headAngle": {
           "node": "backrest_left",
@@ -40,7 +40,7 @@
       "lumbar": [0.26, 0, -0.12],
       "cushion": [0.26, -0.07, 0.21],
       "width": 0.45,
-      "motion": { "slide": 9, "rise": 18, "sink": 11 },
+      "motion": { "slide": 9, "rise": 18, "sink": 11, "relief":"front" },
       "joints": {
         "headAngle": {
           "node": "backrest_right",

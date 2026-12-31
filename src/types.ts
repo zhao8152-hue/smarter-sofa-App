@@ -85,7 +85,7 @@ export type Joint = {
   // The lower edge of the upholstered seat front follows the legrest.
   front?: { seamY: number; seamZ: number; depth: number };
 };
-export type CushionMotion = { slide: number; rise: number; sink: number };
+export type CushionMotion = { slide: number; rise: number; sink: number; relief?: 'front' | number[] };
 export type Binding = {
   motion?: CushionMotion | false;
   seat: string;

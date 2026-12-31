@@ -5,6 +5,7 @@ import { Vector3, CylinderGeometry, Matrix4, BoxGeometry, Group, Mesh } from 'th
 import { sample } from '../src/studio/catalog';
 import { example, mirrorJoint, fromSeatFront } from '../src/studio/mechanics';
 import { motion } from '../src/lib/linkage';
+import { expandWeights, mirrorWeights, suppression, side } from '../src/lib/cushionWeights';
 import { point, vector, fraction, extension, jointDelta, jointTransforms } from '../src/lib/rig';
 import { problem, profile, loadRig, Rig } from '../src/studio/binding';
 import { sweep } from '../src/studio/interference';
@@ -18,6 +19,8 @@ test('both actuators drive independent cushion zones, reverse exactly and export
     const saved = JSON.parse(JSON.stringify(profile(sample)));
     const b = saved.seats[0],
       seat = rig.nodes.get(b.seat) as Mesh;
+    // Exercise the original, unattenuated response as well as legacy profiles.
+    delete b.motion.relief;
     const source = seat.geometry,
       rest = rig.rest.get(seat)!.world;
     const vertices = Array.from({ length: source.attributes.position.count }, (_, i) =>
@@ -58,6 +61,63 @@ test('both actuators drive independent cushion zones, reverse exactly and export
     assert.equal(seat.geometry, source);
     saved.seats[0].motion.slide = 200;
     assert.match(problem(saved, rig), /坐垫联动/);
+  } finally {
+    rig.dispose();
+  }
+});
+test('front relief reduces only upward movement throughout extension and preserves seam and grip', async () => {
+  const rig = await fixture();
+  try {
+    const raw = structuredClone(sample),
+      b = raw.seats[0],
+      leg = b.joints.legAngle!;
+    b.joints.legAngle = fromSeatFront(leg, rig.bounds(b.seat)!, rig.bounds(leg.node)!);
+    const adjusted = structuredClone(raw);
+    assert.ok(b.motion);
+    delete b.motion.relief;
+    const seat = rig.nodes.get(b.seat) as Mesh,
+      rest = rig.rest.get(seat)!.world;
+    const points = () =>
+      Array.from({ length: seat.geometry.attributes.position.count }, (_, i) =>
+        new Vector3().fromBufferAttribute(seat.geometry.attributes.position, i).applyMatrix4(rest),
+      );
+    const before = points();
+    const poses = raw.seats.map(() => preset(raw, 'welcome'));
+    for (let a = 0; a <= 90; a += 5) {
+      poses[0].legAngle = a;
+      rig.pose(raw, poses, 0);
+      const old = points(),
+        pad = rig.matrix(leg.node);
+      rig.pose(adjusted, poses, 0);
+      const next = points();
+      assert.ok(pad.equals(rig.matrix(leg.node)));
+      let max = 0,
+        prior = 0;
+      before.forEach((p, i) => {
+        near(old[i].x, next[i].x);
+        near(old[i].z, next[i].z);
+        if (p.y <= -0.2473 || p.z < 0 || old[i].y < p.y) near(old[i].y, next[i].y);
+        assert.ok(next[i].y <= old[i].y + 1e-6);
+        if (p.z > 0.18 && p.z < 0.39 && p.y > -0.105) {
+          max = Math.max(max, next[i].y - p.y);
+          prior = Math.max(prior, old[i].y - p.y);
+        }
+      });
+      if (a) assert.ok(max < prior * 0.3);
+      if (a === 90) assert.ok(max < 0.011 && prior > 0.04);
+    }
+    const mask = expandWeights(undefined);
+    mask[36 * side + 12] = 87;
+    near(suppression(mask, 0.25, 0.75), 0.87);
+    near(suppression(mask, 0.75, 0.75), 0);
+    near(suppression(mirrorWeights(mask), 0.75, 0.75), 0.87);
+    assert.deepEqual(mirrorWeights(mirrorWeights(mask)), mask);
+    b.motion.relief = mask;
+    assert.equal(problem(JSON.parse(JSON.stringify(profile(raw))), rig), '');
+    mask[1] = 101;
+    assert.match(problem(raw, rig), /坐垫联动/);
+    b.motion.relief = [0];
+    assert.match(problem(raw, rig), /坐垫联动/);
   } finally {
     rig.dispose();
   }
