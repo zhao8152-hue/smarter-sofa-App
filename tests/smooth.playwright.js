@@ -104,4 +104,4 @@ async (page) => {
   } finally {
     await ctx.close();
   }
-};
+}
