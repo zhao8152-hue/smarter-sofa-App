@@ -207,7 +207,15 @@ export function useSplit(
       for (const a of masks.values()) for (const v of a) if (v) selected++;
       tally(selected);
     }
-    return { settings, split, masks: auto ? preview : masks, revision, begin, changed };
+    return {
+      settings,
+      split,
+      masks: auto ? preview : masks,
+      revision,
+      begin,
+      changed,
+      rollback: () => revise('undo'),
+    };
   }, [masks, revision, auto, analysis, isolate]);
   function revise(what: 'undo' | 'clear' | 'flip') {
     if (what !== 'undo') paint.begin();

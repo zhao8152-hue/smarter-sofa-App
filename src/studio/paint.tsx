@@ -19,9 +19,19 @@ export type PaintState = {
   masks: Masks;
   settings: React.RefObject<{ tool: Tool; weight: number; radius: number; scope: Scope; clip: boolean }>;
   begin: () => void;
+  rollback: () => void;
   changed: () => void;
   revision: number;
 };
+export type PaintInput = {
+  stroke: (e: PointerEvent) => boolean;
+  down: (e: PointerEvent) => void;
+  move: (e: PointerEvent) => void;
+  stop: (e: PointerEvent) => void;
+  hide: () => void;
+  cancel: () => void;
+};
+export const paintInputs = new WeakMap<HTMLCanvasElement, PaintInput>();
 
 export const faces = (g: T.BufferGeometry) => (g.index?.count ?? g.attributes.position.count) / 3;
 export function countFaces(rig: Rig) {
@@ -404,7 +414,7 @@ export function Brush({ rig, paint, wire }: { rig: Rig; paint?: PaintState; wire
         if (boundary && mesh !== boundary.mesh) return;
         const px =
           (2 * Math.tan(((camera as T.PerspectiveCamera).fov * Math.PI) / 360) * hit.distance) /
-          canvas.getBoundingClientRect().height;
+          (canvas.getBoundingClientRect().height * (camera as T.PerspectiveCamera).zoom);
         selected = region(mesh, face, hit.point, px * radius, ray.ray.direction);
         if (boundary) selected = selected.filter((f) => boundary!.ids.has(f));
         if (!selected.length) return;
@@ -434,14 +444,12 @@ export function Brush({ rig, paint, wire }: { rig: Rig; paint?: PaintState; wire
     }
     function down(e: PointerEvent) {
       if (!e.isPrimary || e.button !== 0 || pointer !== -1) return;
-      e.preventDefault();
       cancelAnimationFrame(frame);
       frame = 0;
       pending = undefined;
       pointer = e.pointerId;
       started = false;
       boundary = undefined;
-      canvas.setPointerCapture(pointer);
       if (paint.split?.current.action === 'box') {
         start = { x: e.clientX, y: e.clientY };
         return;
@@ -492,23 +500,32 @@ export function Brush({ rig, paint, wire }: { rig: Rig; paint?: PaintState; wire
       circle.style.display = 'none';
       clearHover();
     }
-    canvas.addEventListener('pointerdown', down);
-    canvas.addEventListener('pointermove', move);
-    canvas.addEventListener('pointerleave', hide);
-    canvas.addEventListener('pointerup', stop);
-    canvas.addEventListener('pointercancel', stop);
-    canvas.addEventListener('lostpointercapture', stop);
+    paintInputs.set(canvas, {
+      down,
+      move,
+      stop,
+      hide,
+      stroke(e) {
+        if (paint.split?.current.action === 'box') return true;
+        const { tool } = paint.settings.current;
+        return (tool === 'brush' || tool === 'erase') && !!hitAt(e);
+      },
+      cancel() {
+        pointer = -1;
+        start = undefined;
+        marquee.style.display = 'none';
+        boundary = undefined;
+        hide();
+        if (started) paint.rollback();
+        started = false;
+      },
+    });
     return () => {
       cancelAnimationFrame(frame);
       marquee.remove();
       tip.remove();
       circle.remove();
-      canvas.removeEventListener('pointerup', stop);
-      canvas.removeEventListener('pointercancel', stop);
-      canvas.removeEventListener('pointerdown', down);
-      canvas.removeEventListener('pointermove', move);
-      canvas.removeEventListener('pointerleave', hide);
-      canvas.removeEventListener('lostpointercapture', stop);
+      paintInputs.delete(canvas);
       for (const l of layers.values()) l.dispose();
       invalidate();
     };

@@ -105,7 +105,7 @@ export function useReduction(
           }
       tally({ painted: n, area: sum / 100 });
     }
-    return { masks, settings, begin, changed, revision };
+    return { masks, settings, begin, changed, revision, rollback: () => reset(true) };
   }, [masks, revision]);
   function reset(undo: boolean) {
     if (!undo) paint.begin();

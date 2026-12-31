@@ -1,5 +1,6 @@
+import { StudioView, navigate } from '../studio/navigation';
 import { useCalibration, marks, type Mark, type Marker, type Diagram } from '../studio/Calibration';
-import { StudioMark, Axes, Ground, Selection, PartSymbol } from '../studio/Viewport';
+import { StudioMark, ViewControls, Ground, Selection, PartSymbol } from '../studio/Viewport';
 import { Dialog } from './UI';
 import {
   Grid2X2,
@@ -12,7 +13,7 @@ import {
   FolderOpen,
   Save,
   Info,
-  Rotate3d,
+  Orbit,
 } from 'lucide-react';
 import { countFaces } from '../studio/paint';
 import { Brush, type PaintState } from '../studio/paint';
@@ -66,7 +67,7 @@ type Surface = {
   wire: boolean;
   m: ModelConfig;
   rig: Rig;
-  yaw: number;
+  view: StudioView;
   index: number;
   role: Role;
   motor: Motor;
@@ -87,7 +88,7 @@ function Preview({
   wire,
   m,
   rig,
-  yaw,
+  view,
   index,
   role,
   motor,
@@ -102,6 +103,16 @@ function Preview({
   drag,
 }: Surface) {
   const { invalidate, camera, size, gl } = useThree();
+  const tap = useRef<(e: PointerEvent) => void>(null);
+  useLayoutEffect(() => {
+    const sync = () => {
+      view.apply(camera as T.PerspectiveCamera, size.width, size.height);
+      invalidate();
+    };
+    sync();
+    return view.subscribe(sync);
+  }, [camera, view, size.width, size.height, invalidate]);
+  useLayoutEffect(() => navigate(gl.domElement, view, (e) => tap.current?.(e)), [gl, view, rig]);
   // Resolve hits against the active rig after imports, undo and repeated splits.
   useLayoutEffect(() => {
     const canvas = gl.domElement,
@@ -132,8 +143,10 @@ function Preview({
       const id = rig.idOf(mesh);
       if (id) pick?.(id);
     }
-    canvas.addEventListener('pointerdown', hit);
-    return () => canvas.removeEventListener('pointerdown', hit);
+    tap.current = hit;
+    return () => {
+      tap.current = null;
+    };
   }, [camera, gl, rig, pickSource, pick, capture]);
 
   useLayoutEffect(() => {
@@ -144,7 +157,7 @@ function Preview({
     const [min, max] = range(m, motor);
     if (m.drives[motor])
       poses[index][motor] = min + (max - min) * fraction(m.drives[motor], u, m.seats[index].joints[motor]);
-    rig.pose(m, poses, yaw);
+    rig.pose(m, poses, 0);
     projection.zones = m.seats.map((b) => rig.zones(camera, b));
     projection.refresh?.();
     if (!marker || !pin.current) return;
@@ -270,9 +283,11 @@ export default function Studio({
     [role, part] = useState<Role>('headAngle'),
     [motor, focus] = useState<Motor>(initial.drives.headAngle ? 'headAngle' : 'legAngle');
   const [mark, place] = useState<Mark>('pivot'),
-    [yaw, turn] = useState(defaultYaw),
+    [orbitOnly, setOrbitOnly] = useState(false),
     [u, seek] = useState(0),
     [playing, play] = useState(false);
+  const view = useMemo(() => new StudioView(defaultYaw), []);
+  const turn = view.turn;
   const [message, say] = useState(''),
     [busy, wait] = useState(true),
     [fx, effect] = useState<keyof typeof features>('ventilation');
@@ -360,6 +375,7 @@ export default function Studio({
   function reset(next: ModelConfig) {
     set(next);
     select(0);
+    setOrbitOnly(false);
     page(0);
     part('headAngle');
     focus(next.drives.headAngle ? 'headAngle' : 'legAngle');
@@ -492,11 +508,15 @@ export default function Studio({
   const parent = rig?.ids.get(rig.nodes.get(node)?.parent);
   const total = useMemo(() => (reduced.visible ? countFaces(reduced.visible) : 0), [reduced.visible]);
   const bound = (Object.keys(keys) as Role[]).filter((k) => pos(m, index, k)).length;
-  const viewAngle = Math.round((yaw * 180) / Math.PI);
+  const editing = !focusView && !!paint;
+  useLayoutEffect(() => {
+    view.orbitOnly = editing && orbitOnly;
+  }, [view, editing, orbitOnly]);
   function changeTab(i: number) {
     if (frozen || (pending && i !== 3)) return;
     stop();
     place('pivot');
+    setOrbitOnly(false);
     page(i);
   }
   useLayoutEffect(() => {
@@ -514,6 +534,7 @@ export default function Studio({
       )
         return;
       if (e.key === 'Escape') {
+        setOrbitOnly(false);
         expand(false);
         return;
       }
@@ -626,6 +647,16 @@ export default function Studio({
               </small>
             </div>
             <div className="st-view-tools">
+              {editing && (
+                <button
+                  aria-label="仅调整视角"
+                  title="仅调整视角 · 暂停笔刷和框选"
+                  aria-pressed={orbitOnly}
+                  onClick={() => setOrbitOnly((v) => !v)}
+                >
+                  <Orbit size={17} />
+                </button>
+              )}
               <button
                 aria-label="显示网格"
                 title="显示地面网格  G"
@@ -645,7 +676,12 @@ export default function Studio({
                 {focusView ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
               </button>
             </div>
-            <div className="st-canvas" data-paint={!focusView && !!paint}>
+            <div
+              className="st-canvas"
+              data-paint={editing}
+              data-orbit={editing && orbitOnly}
+              data-picking={!!(cal.picking || split.pickSource)}
+            >
               {rig && (
                 <ErrorBoundary>
                   <Canvas
@@ -661,7 +697,7 @@ export default function Studio({
                       capture={capture}
                       diagram={cal.diagram}
                       grid={grid}
-                      {...{ m, index, yaw, motor, u, marker, drag, pin, projection }}
+                      {...{ m, index, view, motor, u, marker, drag, pin, projection }}
                       rig={reduced.visible}
                       wire={tab === 4 ? split.wire : reduced.wire}
                       pickSource={focusView ? undefined : split.pickSource}
@@ -691,6 +727,7 @@ export default function Studio({
                   className={'st-pin ' + mark}
                   aria-label={'拖动' + marks[mark]}
                   onPointerDown={(e) => {
+                    if (!e.isPrimary || e.button !== 0) return;
                     e.currentTarget.setPointerCapture(e.pointerId);
                     stop();
                   }}
@@ -704,29 +741,7 @@ export default function Studio({
               )}
             </div>
             {busy && <div className="st-busy">正在处理模型…</div>}
-            <Axes yaw={yaw} />
-            <div className="st-yaw">
-              <button aria-pressed={viewAngle === 0} onClick={() => turn(0)}>
-                正面
-              </button>
-              <button aria-pressed={Math.abs(viewAngle) === 90} onClick={() => turn(-Math.PI / 2)}>
-                侧面
-              </button>
-              <button aria-pressed={Math.abs(viewAngle) === 180} onClick={() => turn(Math.PI)}>
-                背面
-              </button>
-              <i />
-              <Rotate3d size={16} />
-              <input
-                type="range"
-                aria-label="旋转模型"
-                min={-180}
-                max={180}
-                value={viewAngle}
-                onChange={(e) => turn((+e.target.value * Math.PI) / 180)}
-              />
-              <output>{viewAngle}°</output>
-            </div>
+            <ViewControls view={view} editing={editing} orbitOnly={orbitOnly} />
             <div className="st-geometry">
               <MeshIcon size={12} />
               {total.toLocaleString('en-US')} <span>面</span>
@@ -1215,8 +1230,17 @@ export default function Studio({
                 ][tab]
               }
             </p>
+            <p>
+              点一下选中部件，拖动调整视角。拖动定位点只移动标记。涂抹、擦除和框选时，可点右上角的「仅调整视角」暂时停用编辑，再点一次继续。
+            </p>
             <p>保存型号后，在型号库勾选需要交付的款式并导出用户版。跨设备编辑时保留模型和 JSON。</p>
             {[
+              ['环绕模型 / 俯仰', '左键或中键拖动'],
+              ['编辑时旋转', '中键拖动 / Alt + 左键'],
+              ['平移视角', '右键拖动 / Shift + 左键'],
+              ['缩放到指针位置', '滚轮'],
+              ['触屏旋转', '单指拖动'],
+              ['触屏平移 / 缩放', '双指拖动 / 捏合'],
               ['切换工具', '1 – 5'],
               ['播放 / 暂停', 'Space'],
               ['地面网格', 'G'],

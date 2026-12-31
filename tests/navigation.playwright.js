@@ -1,0 +1,126 @@
+async page => {
+ const reports=[]
+ const live=page.url().startsWith('https://')&&page.url().includes('/smarter-sofa-App/studio/')
+ for(const mobile of [false,true]){
+  const ctx=await page.context().browser().newContext({viewport:mobile?{width:390,height:844}:{width:1392,height:1000},isMobile:mobile,hasTouch:mobile,deviceScaleFactor:1})
+  const p=await ctx.newPage(),errors=[]
+  p.on('pageerror',e=>errors.push(e.message))
+  p.setDefaultTimeout(live?30000:8000)
+  const url=live?page.url():'http://127.0.0.1:4291/studio/'
+  const btn=name=>p.getByRole('button',{name,exact:true}).first()
+  const click=name=>btn(name).click()
+  const shot=async name=>{await p.waitForTimeout(220);await p.screenshot({path:'output/playwright/nav-'+name+'.png'})}
+  const check=(ok,msg)=>{if(!ok)throw Error((mobile?'touch ':'mouse ')+msg)}
+  const pause=()=>p.waitForTimeout(200)
+  const read=()=>p.locator('.st-yaw').evaluate(el=>({yaw:+el.querySelector('input').value,pitch:+el.dataset.pitch,zoom:+el.dataset.zoom}))
+  try{
+    if(!live){
+     await ctx.route(url,r=>r.fulfill({path:'release/SofaStudio.html',contentType:'text/html; charset=utf-8'}))
+     await ctx.setOffline(true)
+    }
+    await p.goto(url)
+    await p.waitForSelector('.st-save:enabled')
+    await pause()
+    const canvas=p.locator('.st-canvas canvas').first(),b=await canvas.boundingBox()
+    const xy=(x,y)=>[b.x+x*b.width,b.y+y*b.height]
+    const drag=async (from,to,button='left')=>{
+      await p.mouse.move(...from);await p.mouse.down({button});await p.mouse.move(...to,{steps:6});await p.mouse.up({button});await pause()
+    }
+    const binding=()=>p.getByLabel('绑定节点').inputValue()
+    const start=await read(),original=await binding()
+    const cdp=await ctx.newCDPSession(p)
+    const send=(type,...points)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:points.map(([x,y],i)=>({x,y,id:i+1}))})
+    const touchDrag=async (a,z)=>{
+      await send('touchStart',a);await send('touchMove',z);await send('touchEnd');await pause()
+    }
+    if(mobile)await touchDrag(xy(.63,.39),xy(.39,.62))
+    else await drag(xy(.63,.39),xy(.39,.62))
+    const orbit=await read()
+    check(Math.abs(orbit.yaw-start.yaw)>30&&Math.abs(orbit.pitch-start.pitch)>22,'orbit '+JSON.stringify(orbit))
+    check(await binding()===original,'drag reassigned node')
+    await shot(mobile?'touch':'orbit')
+    await click('还原视角')
+    check(JSON.stringify(await read())===JSON.stringify(start),'reset')
+    if(mobile){
+      await send('touchStart',xy(.32,.4),xy(.68,.4))
+      await send('touchMove',xy(.27,.54),xy(.85,.54))
+      await send('touchEnd');await pause()
+      const pinch=await read()
+      check(pinch.zoom>1.35&&pinch.yaw===start.yaw&&await binding()===original,'pinch '+JSON.stringify(pinch))
+      await click('还原视角')
+      await click('模型减面')
+      await click('面域权重')
+      await click('涂抹')
+      await pause()
+      const count=()=>p.locator('.reduce-line b').innerText().then(t=>+t.replace(/[^0-9]/g,''))
+      await send('touchStart',xy(.36,.4))
+      await send('touchMove',xy(.37,.45))
+      await pause()
+      check(await count()>0,'touch brush did not start')
+      await send('touchStart',xy(.37,.45),xy(.6,.45))
+      await send('touchMove',xy(.25,.45),xy(.76,.45))
+      await send('touchEnd');await pause()
+      check(await count()===0,'pinch painted a stroke')
+      check((await read()).zoom>1.2,'pinch in brush')
+      await click('还原视角')
+      await click('仅调整视角')
+      await touchDrag(xy(.36,.38),xy(.63,.44))
+      check((await read()).yaw!==start.yaw&&await count()===0,'exclusive orbit')
+      reports.push({mobile,orbit,pinch})
+    }else{
+      await click('运动校准')
+      await click('腿托')
+      await click('侧面')
+      await pause()
+      const pin=btn('拖动转轴')
+      const point=async()=>{const a=await pin.boundingBox();return [a.x+a.width/2,a.y+a.height/2]}
+      const anchor=await point()
+      await p.mouse.move(...anchor)
+      await p.mouse.wheel(0,-120);await pause()
+      const fixed=await point()
+      check((await read()).zoom>1.15&&Math.hypot(fixed[0]-anchor[0],fixed[1]-anchor[1])<2,'wheel over pivot')
+      await click('居中并还原缩放');await pause()
+      await p.mouse.move(anchor[0]+70,anchor[1]-60)
+      await p.mouse.wheel(0,-240)
+      await pause()
+      const zoomed=await read(),after=await point()
+      check(zoomed.zoom>1.4&&Math.abs(after[0]-anchor[0]-70*(1-zoomed.zoom))<3,'cursor zoom '+JSON.stringify([anchor,after,zoomed]))
+      await drag(after,[after[0]+48,after[1]+55],'right')
+      const pan=await point()
+      check(Math.abs(pan[0]-after[0]-48)<3&&Math.abs(pan[1]-after[1]-55)<3,'pan '+JSON.stringify([after,pan]))
+      const y=p.getByLabel('Y',{exact:true}).first(),before=await y.inputValue()
+      await drag(pan,[pan[0]+8,pan[1]-26])
+      check(before!==await y.inputValue()&&JSON.stringify(zoomed)===JSON.stringify(await read()),'gizmo camera conflict')
+      await click('前沿起翻')
+      await click('还原视角')
+      await click('点选起翻位置')
+      await drag(xy(.3,.36),xy(.43,.46))
+      check(await btn('取消选点').isVisible(),'orbit consumed pending pick')
+      await click('还原视角');await pause()
+      await p.mouse.click(...xy(.37,.57))
+      await p.getByText('已拾取转轴',{exact:false}).waitFor()
+      await drag(xy(.7,.4),xy(.58,.52),'middle')
+      await shot('calibration')
+      await click('俯视')
+      check((await read()).pitch===90,'overhead')
+      await click('还原视角')
+      await click('部件绑定')
+      await pause()
+      await p.mouse.click(...xy(.63,.38));await pause()
+      check((await binding()).includes('right'),'click no longer binds')
+      await click('模型拆面')
+      await click('穿透框选')
+      await pause()
+      await p.keyboard.down('Alt')
+      await drag(xy(.25,.25),xy(.6,.65))
+      await p.keyboard.up('Alt')
+      check((await read()).yaw!==start.yaw,'Alt drag during box selection')
+      check((await p.locator('.split-panel .reduce-stat b').nth(2).innerText()).trim()==='0','Alt drag selected faces')
+      reports.push({mobile,orbit,zoomed})
+    }
+    check(!errors.length,errors.join())
+  }catch(e){await shot('failure');throw Error(e.message+' '+errors.join(', '))}
+  finally{await ctx.close()}
+ }
+ return reports
+}

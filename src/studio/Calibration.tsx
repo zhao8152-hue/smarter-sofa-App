@@ -339,6 +339,7 @@ export function useCalibration({
                 aria-label={'沿' + key.toUpperCase() + '轴移动'}
                 role="button"
                 onPointerDown={(e) => {
+                  if (!e.isPrimary || e.button !== 0) return;
                   stop();
                   e.currentTarget.setPointerCapture(e.pointerId);
                   handle.current = {

@@ -1,4 +1,6 @@
-import { useLayoutEffect, useMemo } from 'react';
+import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { Rotate3d } from 'lucide-react';
+import { overhead, homePitch, type StudioView } from './navigation';
 import * as T from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import type { Rig } from './binding';
@@ -46,32 +48,91 @@ export function PartSymbol({ role }: { role: Role }) {
   );
 }
 
-export function Axes({ yaw }: { yaw: number }) {
+export function ViewControls({
+  view,
+  editing,
+  orbitOnly,
+}: {
+  view: StudioView;
+  editing: boolean;
+  orbitOnly: boolean;
+}) {
+  const { yaw, pitch, zoom } = useSyncExternalStore(view.subscribe, view.get);
+  const angle = Math.round((yaw * 180) / Math.PI);
+  const level = Math.round((pitch * 180) / Math.PI);
+  const flat = Math.abs(pitch - homePitch) < 0.01;
+  return (
+    <>
+      <Axes yaw={yaw} pitch={pitch} />
+      <div className="st-navigation-tip">
+        <span>{editing && !orbitOnly ? '中键或 Alt 拖动旋转' : '拖动旋转'} · 右键平移 · 滚轮缩放</span>
+        <span>{editing && !orbitOnly ? '点右上角环绕图标旋转' : '单指旋转'} · 双指平移或缩放</span>
+      </div>
+      <div className="st-yaw" data-pitch={level} data-zoom={zoom.toFixed(3)}>
+        <button aria-pressed={flat && angle === 0} onClick={() => view.turn(0)}>
+          正面
+        </button>
+        <button aria-pressed={flat && Math.abs(angle) === 90} onClick={() => view.turn(-Math.PI / 2)}>
+          侧面
+        </button>
+        <button aria-pressed={flat && Math.abs(angle) === 180} onClick={() => view.turn(Math.PI)}>
+          背面
+        </button>
+        <button aria-pressed={level === 90} onClick={() => view.turn(0, overhead)}>
+          俯视
+        </button>
+        <i />
+        <Rotate3d size={16} />
+        <input
+          type="range"
+          aria-label="旋转模型"
+          min={-180}
+          max={180}
+          value={angle}
+          onChange={(e) => view.rotate((+e.target.value * Math.PI) / 180, pitch)}
+        />
+        <output>{angle}°</output>
+        <button
+          className="st-fit"
+          title="居中并还原缩放"
+          aria-label="居中并还原缩放"
+          onClick={() => view.turn(yaw, pitch)}
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+      </div>
+    </>
+  );
+}
+function Axes({ yaw, pitch }: { yaw: number; pitch: number }) {
+  const sin = Math.sin(pitch);
   const axes = [
-    { label: 'X', color: '#e18976', x: Math.cos(yaw) * 21, y: -Math.sin(yaw) * 8 },
-    { label: 'Y', color: '#a4c494', x: 0, y: -21 },
-    { label: 'Z', color: '#83ace2', x: Math.sin(yaw) * 21, y: Math.cos(yaw) * 15 },
+    { label: 'X', color: '#e18976', x: Math.cos(yaw) * 21, y: -Math.sin(yaw) * sin * 21 },
+    { label: 'Y', color: '#a4c494', x: 0, y: -Math.cos(pitch) * 21 },
+    { label: 'Z', color: '#83ace2', x: Math.sin(yaw) * 21, y: Math.cos(yaw) * sin * 21 },
   ];
   return (
     <svg className="st-axes" viewBox="-34 -34 68 68" aria-hidden="true">
-      {axes.map(({ label, x, y, color }) => (
-        <g key={label} stroke={color}>
-          <line x2={x} y2={y} strokeWidth="1.5" />
-          <circle cx={x} cy={y} r="2" fill={color} />
-          <text
-            x={x * 1.36}
-            y={y * 1.44}
-            textAnchor="middle"
-            dominantBaseline="central"
-            fontSize="10"
-            fontWeight="600"
-            fill={color}
-            stroke="none"
-          >
-            {label}
-          </text>
-        </g>
-      ))}
+      {axes
+        .filter(({ x, y }) => Math.hypot(x, y) > 5)
+        .map(({ label, x, y, color }) => (
+          <g key={label} stroke={color}>
+            <line x2={x} y2={y} strokeWidth="1.5" />
+            <circle cx={x} cy={y} r="2" fill={color} />
+            <text
+              x={x * 1.36}
+              y={y * 1.44}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize="10"
+              fontWeight="600"
+              fill={color}
+              stroke="none"
+            >
+              {label}
+            </text>
+          </g>
+        ))}
       <circle r="3" fill="#dadbd9" />
     </svg>
   );
