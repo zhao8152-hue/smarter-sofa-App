@@ -12,6 +12,56 @@ import { rim } from '../src/studio/snap';
 import { preset } from '../src/control';
 const fixture = () => loadRig(Uint8Array.from(readFileSync('public/models/sofa_recliner.glb')).buffer);
 const near = (a: number, b: number, tol = 1e-7) => assert.ok(Math.abs(a - b) < tol, a + ' vs ' + b);
+test('both actuators drive independent cushion zones, reverse exactly and export their calibration', async () => {
+  const rig = await fixture();
+  try {
+    const saved = JSON.parse(JSON.stringify(profile(sample)));
+    const b = saved.seats[0],
+      seat = rig.nodes.get(b.seat) as Mesh;
+    const source = seat.geometry,
+      rest = rig.rest.get(seat)!.world;
+    const vertices = Array.from({ length: source.attributes.position.count }, (_, i) =>
+      new Vector3().fromBufferAttribute(source.attributes.position, i).applyMatrix4(rest),
+    );
+    const poses = sample.seats.map(() => preset(sample, 'welcome'));
+    function pose(headAngle: number, legAngle: number) {
+      Object.assign(poses[0], { headAngle, legAngle });
+      rig.pose(saved, poses, 0);
+      return vertices.map((p, i) =>
+        new Vector3().fromBufferAttribute(seat.geometry.attributes.position, i).applyMatrix4(rest).sub(p),
+      );
+    }
+    const top = vertices
+      .map((p, i) => ({ p, i }))
+      .filter(({ p }) => p.y > -0.125 && p.z > -0.06 && p.z < 0.38);
+    for (const [head, leg] of [
+      [60, 0],
+      [0, 90],
+      [60, 90],
+    ]) {
+      const delta = pose(head, leg);
+      const shifts = top.map(({ i }) => delta[i]);
+      assert.ok(shifts.reduce((n, v) => n + v.z, 0) / top.length > 0.035);
+      assert.ok(Math.min(...shifts.map((v) => v.y)) < -0.008);
+      assert.ok(Math.max(...shifts.map((v) => v.y)) > 0.02);
+      const anchor = rig.surfacePoint(b.seat, vector(b.cushion));
+      assert.ok(anchor.z > b.cushion[2] + 0.03);
+      const mid = pose(30, 45);
+      pose(0, 0);
+      assert.equal(seat.geometry, source);
+      const repeated = pose(30, 45);
+      mid.forEach((v, i) => near(v.distanceTo(repeated[i]), 0));
+    }
+    const off = structuredClone(saved);
+    off.seats[0].motion = false;
+    rig.pose(off, poses, 0);
+    assert.equal(seat.geometry, source);
+    saved.seats[0].motion.slide = 200;
+    assert.match(problem(saved, rig), /坐垫联动/);
+  } finally {
+    rig.dispose();
+  }
+});
 function model() {
   const m = structuredClone(sample);
   for (const b of m.seats) {
@@ -23,7 +73,7 @@ function model() {
   return m;
 }
 
-test('front fold keeps the upper seat fixed, moves its edge with the pad and restores the original mesh', async () => {
+test('front fold deforms the seating surface, keeps its lower seam attached and restores rest geometry', async () => {
   const rig = await fixture();
   try {
     const m = structuredClone(sample),
@@ -47,7 +97,11 @@ test('front fold keeps the upper seat fixed, moves its edge with the pad and res
     const seam = vertices
       .map((p, i) => ({ p, i }))
       .filter(({ p }) => p.y <= j.front.seamY && p.z >= j.front.seamZ);
-    const top = vertices.map((p, i) => ({ p, i })).filter(({ p }) => p.y > -0.08 || p.z < 0.15);
+    const top = vertices
+      .map((p, i) => ({ p, i }))
+      .filter(({ p }) => p.y > -0.125 && p.z > -0.06 && p.z < 0.38);
+    const base = vertices.map((p, i) => ({ p, i })).filter(({ p }) => p.y < -0.29 && p.z < 0.05);
+    assert.ok(base.length);
     assert.ok(seam.length > 8 && top.length > 100);
     for (let angle = 0; angle <= 90; angle += 3) {
       poses[0].legAngle = angle;
@@ -56,7 +110,13 @@ test('front fold keeps the upper seat fixed, moves its edge with the pad and res
       const at = (i: number) =>
         new Vector3().fromBufferAttribute(seat.geometry.attributes.position, i).applyMatrix4(rest);
       for (const { p, i } of seam) near(at(i).distanceTo(p.clone().applyMatrix4(delta)), 0, 2e-6);
-      for (const { p, i } of top) near(at(i).distanceTo(p), 0, 2e-6);
+      for (const { p, i } of base) near(at(i).distanceTo(p), 0, 2e-6);
+      if (angle > 0) {
+        const shifts = top.map(({ p, i }) => at(i).sub(p));
+        assert.ok(shifts.every((v) => v.z > 0));
+        assert.ok(shifts.some((v) => v.y < 0) && shifts.some((v) => v.y > 0));
+        assert.ok(shifts.every((v) => v.toArray().every(Number.isFinite)));
+      }
       assert.equal(right.geometry, other);
       near(vector(j.pivot).applyMatrix4(delta).distanceTo(vector(j.pivot)), 0);
     }
@@ -65,7 +125,9 @@ test('front fold keeps the upper seat fixed, moves its edge with the pad and res
     assert.equal(seat.geometry, original);
     poses[0].legAngle = 50;
     rig.pose(saved, poses, 0);
-    rig.pose(sample, poses, 0);
+    const legacy = structuredClone(sample);
+    delete legacy.seats[0].motion;
+    rig.pose(legacy, poses, 0);
     assert.equal(seat.geometry, original);
   } finally {
     rig.dispose();

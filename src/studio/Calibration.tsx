@@ -213,7 +213,13 @@ export function useCalibration({
     remember(m);
     patch({
       seats: m.seats.map((s, i) =>
-        i === mirrorIndex ? { ...s, joints: { ...s.joints, [motor]: copy } } : s,
+        i === mirrorIndex
+          ? {
+              ...s,
+              motion: motor === 'headAngle' || motor === 'legAngle' ? b.motion : s.motion,
+              joints: { ...s.joints, [motor]: copy },
+            }
+          : s,
       ),
     });
     say('已镜像' + keys[motor] + '到座位 ' + (mirrorIndex + 1) + '，保留目标节点。');
@@ -431,7 +437,7 @@ export function useCalibration({
         {j.front && (
           <>
             <p className="st-hint">
-              橙色虚线是起翻轴。下部软包随腿托抬起，坐面保持固定。用底部滑杆预览，或在坐垫前沿点选新位置。
+              橙色虚线是起翻轴。前沿下缘随腿托抬起，坐面形变可在「坐垫联动」中调整。用底部滑杆预览，或在坐垫前沿点选新位置。
             </p>
             <div className="st-roles cal-options">
               <button
@@ -611,7 +617,11 @@ export function useCalibration({
                 patch({
                   seats: m.seats.map((s, i) =>
                     i === mirrorIndex
-                      ? { ...s, joints: { ...s.joints, [motor]: lastMirror.seats[i].joints[motor] } }
+                      ? {
+                          ...s,
+                          motion: lastMirror.seats[i].motion,
+                          joints: { ...s.joints, [motor]: lastMirror.seats[i].joints[motor] },
+                        }
                       : s,
                   ),
                 });
@@ -625,7 +635,7 @@ export function useCalibration({
       )}
       <Scan
         rig={rig}
-        seat={b.seat}
+        seat={b}
         joint={j}
         drive={d}
         span={max - min}
@@ -664,7 +674,7 @@ function Scan({
   jump,
 }: {
   rig: Rig;
-  seat: string;
+  seat: ModelConfig['seats'][number];
   joint: Joint;
   drive: ModelConfig['drives']['legAngle'];
   span: number;

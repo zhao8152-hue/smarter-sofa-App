@@ -1,5 +1,5 @@
 import { axisOf, motion } from './linkage';
-import { SeatFront } from './seatFront';
+import { SeatFront, CushionField, cushionSettings } from './seatFront';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { motors } from '../models';
@@ -121,6 +121,8 @@ export async function parseScene(bytes: ArrayBuffer, identify?: (mesh: T.Mesh, k
   return gltf.scene;
 }
 export class Rig {
+  private fields = new WeakMap<Binding, CushionField>();
+  private cushions = new Map<string, { field: CushionField; delta: T.Matrix4; back: number; leg: number }>();
   private fronts = new Map<T.Mesh, SeatFront>();
   restGeometry(mesh: T.Mesh) {
     return this.fronts.get(mesh)?.source ?? mesh.geometry;
@@ -128,10 +130,8 @@ export class Rig {
   private restoreFronts(model?: ModelConfig) {
     for (const [mesh, bend] of this.fronts) {
       if (
-        model?.drives.legAngle &&
-        model.seats.some(
-          (b) => b.joints.legAngle === bend.joint && this.nodes.get(b.seat)?.getObjectById(mesh.id),
-        )
+        model &&
+        model.seats.some((b) => b === bend.field.binding && this.nodes.get(b.seat)?.getObjectById(mesh.id))
       )
         continue;
       if (mesh.geometry === bend.geometry) mesh.geometry = bend.source;
@@ -178,6 +178,35 @@ export class Rig {
     this.offset.add(scene);
     this.offset.position.set(-center.x, -box.min.y, -center.z);
   }
+  private boxOf(id: string) {
+    const node = this.nodes.get(id);
+    if (!node) return;
+    const box = new T.Box3();
+    node.traverse((o) => {
+      if (!(o instanceof T.Mesh) || !this.rest.has(o)) return;
+      const g = this.restGeometry(o);
+      if (!g.boundingBox) g.computeBoundingBox();
+      box.union(g.boundingBox.clone().applyMatrix4(this.rest.get(o).world));
+    });
+    return box.isEmpty() ? undefined : box;
+  }
+  field(b: Binding) {
+    if (!cushionSettings(b) && !b.joints.legAngle?.front) return;
+    let field = this.fields.get(b);
+    if (!field) {
+      const box = this.boxOf(b.seat);
+      if (!box) return;
+      field = new CushionField(b, box, this.boxOf(b.joints.legAngle?.node));
+      this.fields.set(b, field);
+    }
+    return field;
+  }
+  surfacePoint(id: string, p: T.Vector3) {
+    const state = this.cushions.get(id);
+    if (state)
+      state.field.apply(p, state.field.weights(p), state.back, state.leg, state.delta, new T.Vector3());
+    return p;
+  }
   pose(model: ModelConfig, poses: Pose[], yaw: number) {
     if (this.fronts.size) this.restoreFronts(model);
     const scale = this.scale * model.zoom;
@@ -185,34 +214,45 @@ export class Rig {
     this.root.rotation.y = yaw;
     this.root.position.y = 0.495 + Math.max(0, this.size.y * scale - 0.94) * 0.44 - (this.size.y * scale) / 2;
     for (const [node, r] of this.rest) node.matrix.copy(r.local);
+    this.cushions.clear();
     model.seats.forEach((b, i) => {
+      let back = 0,
+        leg = 0,
+        pad: T.Matrix4 | undefined;
       for (const k of motors) {
         const j = b.joints[k],
           drive = model.drives[k];
         if (!j || !drive) continue;
         const [min, max] = range(model, k);
+        const amount = extension(drive, T.MathUtils.clamp((poses[i][k] - min) / (max - min), 0, 1), j);
+        if (k === 'headAngle') back = amount;
+        if (k === 'legAngle') leg = amount;
         for (const [id, delta] of jointTransforms(j, drive, poses[i][k] - min, max - min)) {
           const node = this.nodes.get(id),
             r = this.rest.get(node);
           if (r) node.matrix.copy(r.inv).multiply(delta).multiply(r.parent).multiply(r.local);
-          if (k === 'legAngle' && j.front && id === j.node) {
-            this.nodes.get(b.seat)?.traverse((obj) => {
-              if (!(obj instanceof T.Mesh) || !this.rest.has(obj)) return;
-              let bend = this.fronts.get(obj);
-              if (poses[i][k] === min) {
-                if (bend && obj.geometry === bend.geometry) obj.geometry = bend.source;
-                return;
-              }
-              if (!bend) {
-                bend = new SeatFront(obj.geometry, this.rest.get(obj).world, j);
-                this.fronts.set(obj, bend);
-              }
-              bend.update(delta);
-              obj.geometry = bend.geometry;
-            });
-          }
+          if (k === 'legAngle' && id === j.node) pad = delta;
         }
       }
+      if (!cushionSettings(b)) back = 0;
+      const field = this.field(b);
+      if (!field) return;
+      const delta = pad ?? new T.Matrix4();
+      if (back || leg) this.cushions.set(b.seat, { field, delta, back, leg });
+      this.nodes.get(b.seat)?.traverse((obj) => {
+        if (!(obj instanceof T.Mesh) || !this.rest.has(obj)) return;
+        let bend = this.fronts.get(obj);
+        if (!back && !leg) {
+          if (bend && obj.geometry === bend.geometry) obj.geometry = bend.source;
+          return;
+        }
+        if (!bend) {
+          bend = new SeatFront(obj.geometry, this.rest.get(obj).world, field);
+          this.fronts.set(obj, bend);
+        }
+        bend.update(delta, back, leg);
+        obj.geometry = bend.geometry;
+      });
     });
     this.root.updateMatrixWorld(true);
   }
@@ -222,7 +262,7 @@ export class Rig {
     return r ? obj.matrixWorld.clone().multiply(r.world.clone().invert()) : this.offset.matrixWorld.clone();
   }
   project(camera: T.Camera, id: string, p: Point) {
-    return vector(p).applyMatrix4(this.matrix(id)).project(camera);
+    return this.surfacePoint(id, vector(p)).applyMatrix4(this.matrix(id)).project(camera);
   }
   zones(camera: T.Camera, b: Binding) {
     const sample = (node: string, p: Point, x = 0, z = 0) => {

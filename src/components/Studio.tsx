@@ -38,6 +38,7 @@ import {
   Focus,
 } from 'lucide-react';
 import { sample, sampleUrl } from '../studio/catalog';
+import { CushionControls } from '../studio/CushionControls';
 import { fromSeatFront } from '../studio/mechanics';
 import { loadRig, newProduct, problem, profile, type Rig } from '../studio/binding';
 import { motors } from '../models';
@@ -71,6 +72,7 @@ type Surface = {
   index: number;
   role: Role;
   motor: Motor;
+  coupled: boolean;
   u: number;
   marker?: Marker;
   diagram?: Diagram;
@@ -93,6 +95,7 @@ function Preview({
   role,
   motor,
   u,
+  coupled,
   marker,
   capture,
   diagram,
@@ -157,13 +160,19 @@ function Preview({
     const [min, max] = range(m, motor);
     if (m.drives[motor])
       poses[index][motor] = min + (max - min) * fraction(m.drives[motor], u, m.seats[index].joints[motor]);
+    if (coupled && (motor === 'headAngle' || motor === 'legAngle')) {
+      const other = motor === 'headAngle' ? 'legAngle' : 'headAngle';
+      const drive = m.drives[other];
+      const [from, to] = range(m, other);
+      if (drive) poses[index][other] = from + (to - from) * fraction(drive, u, m.seats[index].joints[other]);
+    }
     rig.pose(m, poses, 0);
     projection.zones = m.seats.map((b) => rig.zones(camera, b));
     projection.refresh?.();
     if (!marker || !pin.current) return;
     const { point: p, node } = marker;
     const mat = rig.matrix(node);
-    const world = vector(marker.display ?? p).applyMatrix4(mat),
+    const world = rig.surfacePoint(node, vector(marker.display ?? p)).applyMatrix4(mat),
       v = world.clone().project(camera);
     const x = ((1 + v.x) * size.width) / 2,
       y = ((1 - v.y) * size.height) / 2;
@@ -283,6 +292,7 @@ export default function Studio({
     [role, part] = useState<Role>('headAngle'),
     [motor, focus] = useState<Motor>(initial.drives.headAngle ? 'headAngle' : 'legAngle');
   const [mark, place] = useState<Mark>('pivot'),
+    [coupled, pair] = useState(false),
     [orbitOnly, setOrbitOnly] = useState(false),
     [u, seek] = useState(0),
     [playing, play] = useState(false);
@@ -374,6 +384,7 @@ export default function Studio({
   }
   function reset(next: ModelConfig) {
     set(next);
+    pair(false);
     select(0);
     setOrbitOnly(false);
     page(0);
@@ -410,15 +421,19 @@ export default function Studio({
   }
   useEffect(() => {
     read(initial.bytes).then((r) => {
-      if (!r || initial !== sample || new URLSearchParams(location.search).get('demo') !== 'front') return;
-      const preview = structuredClone(initial),
-        left = preview.seats[0];
-      const leg = left.joints.legAngle;
-      left.joints.legAngle = fromSeatFront(leg, r.bounds(left.seat), r.bounds(leg.node));
+      const demo = new URLSearchParams(location.search).get('demo');
+      if (!r || initial !== sample || (demo !== 'front' && demo !== 'cushion')) return;
+      pair(demo === 'cushion');
+      const preview = structuredClone(initial);
+      for (const b of preview.seats.slice(0, demo === 'cushion' ? 2 : 1)) {
+        const leg = b.joints.legAngle;
+        b.joints.legAngle = fromSeatFront(leg, r.bounds(b.seat), r.bounds(leg.node));
+      }
       set(preview);
       page(1);
       focus('legAngle');
-      turn(-0.48);
+      if (demo === 'cushion') turn(-0.65, 0.395);
+      else turn(-0.48);
       seek(0.5);
     });
     return () => {
@@ -482,7 +497,10 @@ export default function Studio({
     place,
     change: changeJoint,
     patch,
-    seek,
+    seek: (value) => {
+      pair(false);
+      seek(value);
+    },
     side: () => turn(-Math.PI / 2),
     say,
   });
@@ -515,6 +533,7 @@ export default function Studio({
   function changeTab(i: number) {
     if (frozen || (pending && i !== 3)) return;
     stop();
+    pair(false);
     place('pivot');
     setOrbitOnly(false);
     page(i);
@@ -697,6 +716,7 @@ export default function Studio({
                       capture={capture}
                       diagram={cal.diagram}
                       grid={grid}
+                      coupled={coupled && tab === 1}
                       {...{ m, index, view, motor, u, marker, drag, pin, projection }}
                       rig={reduced.visible}
                       wire={tab === 4 ? split.wire : reduced.wire}
@@ -994,6 +1014,16 @@ export default function Studio({
                         </button>
                       ))}
                   </div>
+                  {(motor === 'headAngle' || motor === 'legAngle') && b.seat && (
+                    <CushionControls
+                      key={index}
+                      binding={b}
+                      bind={bind}
+                      paired={coupled}
+                      allowPair={!!m.drives.headAngle && !!m.drives.legAngle}
+                      pair={pair}
+                    />
+                  )}
                   {cal.tools}
                   {marker && (
                     <XYZ

@@ -13,10 +13,11 @@
       "lumbar": [-0.27, 0, -0.12],
       "cushion": [-0.27, -0.07, 0.21],
       "width": 0.45,
+      "motion": { "slide": 9, "rise": 18, "sink": 11 },
       "joints": {
         "headAngle": {
           "node": "backrest_left",
-          "pivot": [-0.27, -0.12, -0.24],
+          "pivot": [-0.27, -0.108, -0.112],
           "grip": [-0.27, 0.18, -0.14],
           "axis": "x",
           "reverse": true,
@@ -39,10 +40,11 @@
       "lumbar": [0.26, 0, -0.12],
       "cushion": [0.26, -0.07, 0.21],
       "width": 0.45,
+      "motion": { "slide": 9, "rise": 18, "sink": 11 },
       "joints": {
         "headAngle": {
           "node": "backrest_right",
-          "pivot": [0.26, -0.12, -0.24],
+          "pivot": [0.26, -0.108, -0.112],
           "grip": [0.26, 0.18, -0.14],
           "axis": "x",
           "reverse": true,

@@ -199,3 +199,64 @@
   min-width: 26%;
   padding: 0 4px;
 }
+.cushion-row {
+  position: relative;
+  border-block: 1px solid var(--line);
+  padding: 6px 0;
+}
+.cushion-row summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  min-height: 32px;
+  width: fit-content;
+  font-size: 13px;
+}
+.cushion-row summary::-webkit-details-marker {
+  display: none;
+}
+.cushion-row details[open] summary svg {
+  transform: rotate(90deg);
+}
+.cushion-row details > div {
+  display: grid;
+  gap: 8px;
+  padding: 6px 2px;
+}
+.studio .cushion-row label:not(.st-switch) {
+  display: grid;
+  grid-template-columns: auto 1fr 34px;
+  align-items: center;
+  gap: 10px;
+}
+.studio .cushion-row output {
+  font: 500 13px var(--mono);
+  text-align: right;
+  color: #ffc37c;
+  font-variant-numeric: tabular-nums;
+}
+.studio .cushion-row button {
+  position: absolute;
+  right: 0;
+  top: 6px;
+  padding: 0 8px;
+  color: #c3c7c9;
+  font-size: 12px;
+  min-height: 31px;
+  background: #303336;
+}
+.studio .cushion-row button[aria-pressed='true'] {
+  color: #a7ecdb;
+  background: #304841;
+}
+@container (max-width:260px) {
+  .studio .cushion-row button {
+    font-size: 11px;
+    padding: 0 4px;
+  }
+  .studio .cushion-row button svg {
+    display: none;
+  }
+}

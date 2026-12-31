@@ -1,62 +1,154 @@
 import * as T from 'three';
-import type { Joint } from '../types';
+import type { Binding, CushionMotion } from '../types';
 
-// The source GLB stays untouched. In rest space the upper seat is fixed;
-// the lip closest to the legrest shares its transform, including the seam.
+export const defaultCushion: CushionMotion = { slide: 9, rise: 18, sink: 11 };
+export function cushionSettings(b: Binding) {
+  return b.motion ?? (b.joints.legAngle?.front ? defaultCushion : false);
+}
+const smooth = T.MathUtils.smoothstep;
+const v3 = () => new T.Vector3();
+
+// Distances in the original scene, independent of the viewport, parent transforms
+// and model units. The two action channels are sampled separately, even during
+// simultaneous motion. The seam stays in the same rest-space frame as the pad.
+export class CushionField {
+  private readonly size: T.Vector3;
+  private readonly center: T.Vector3;
+  private readonly seamY: number;
+  private readonly seamZ: number;
+  private readonly transition: number;
+  private readonly profile: CushionMotion | false;
+  private readonly fold: boolean;
+  constructor(
+    readonly binding: Binding,
+    private box: T.Box3,
+    pad?: T.Box3,
+  ) {
+    const leg = binding.joints.legAngle,
+      front = leg?.front;
+    this.size = box.getSize(v3()).max(new T.Vector3(1e-8, 1e-8, 1e-8));
+    this.center = box.getCenter(v3());
+    this.profile = cushionSettings(binding);
+    this.fold = !!front;
+    this.seamY = front?.seamY ?? pad?.max.y ?? box.min.y;
+    this.seamZ = front?.seamZ ?? Math.min(pad?.max.z ?? box.max.z, box.max.z) - this.size.z * 0.105;
+    this.transition = front?.depth ?? this.size.z * 0.24;
+  }
+  weights(p: T.Vector3) {
+    const s = this.size;
+    const t = (p.z - this.box.min.z) / s.z;
+    const h = (p.y - this.box.min.y) / s.y;
+    const x = ((p.x - this.center.x) * 2) / s.x;
+    const surface = smooth(h, 0.14, 0.94);
+    const center = 1 - 0.6 * smooth(Math.abs(x), 0.38, 1);
+    const mid = smooth(t, 0.02, 0.4) * (1 - smooth(t, 0.49, 0.84));
+    const front = smooth(t, 0.29, 0.79);
+    const roll = smooth(t, 0.02, 0.48) * (1 - 0.8 * smooth(t, 0.71, 1));
+    const high = this.fold ? this.binding.joints.legAngle.pivot[1] : this.box.max.y;
+    const height = Math.max(high - this.seamY, this.transition * 0.15);
+    const edge = smooth(p.z, this.seamZ - this.transition, this.seamZ);
+    const w =
+      edge *
+      (this.fold
+        ? smooth(high - p.y, -height * 0.18, height * 0.44)
+        : smooth(high - p.y, height * 0.1, height));
+    const k = this.profile;
+    return {
+      follow: w,
+      // For a low hinge, propagate seam displacement upwards without
+      // rigidly rotating the whole foam block through the cushion.
+      pinY: this.fold ? p.y : Math.min(p.y, this.seamY),
+      slide: k ? s.z * k.slide * 0.01 * surface * roll : 0,
+      rise: k ? s.y * k.rise * 0.01 * surface * front * (1 - 0.76 * smooth(t, 0.75, 1)) : 0,
+      sink: k ? s.y * k.sink * 0.01 * surface * mid * center : 0,
+    };
+  }
+  apply(
+    p: T.Vector3,
+    w: ReturnType<CushionField['weights']>,
+    back: number,
+    leg: number,
+    delta: T.Matrix4,
+    tmp: T.Vector3,
+  ) {
+    const forward = back + 0.78 * leg - 0.78 * back * leg;
+    const lift = leg + 0.62 * back - 0.62 * leg * back;
+    const load = back + 0.48 * leg - 0.48 * leg * back;
+    if (w.follow) {
+      tmp.set(p.x, w.pinY, p.z).applyMatrix4(delta);
+      tmp.y += p.y - w.pinY;
+    }
+    p.z += w.slide * forward;
+    p.y += w.rise * lift - w.sink * load;
+    if (w.follow) p.lerp(tmp, w.follow);
+    return p;
+  }
+}
+
+// Work on private dynamic attributes only. All vertices use the original
+// positions on every frame, so reversal and repeated cycles cannot accumulate drift.
 export class SeatFront {
   readonly geometry: T.BufferGeometry;
-  private readonly rows: { i: number; weight: number }[] = [];
+  private readonly rows: ReturnType<CushionField['weights']>[] = [];
   private readonly inverse: T.Matrix4;
   private readonly last = new T.Matrix4();
-  private ready = false;
+  private previousBack = -1;
+  private previousLeg = -1;
+  private readonly correction: Float32Array;
   constructor(
     readonly source: T.BufferGeometry,
     readonly rest: T.Matrix4,
-    readonly joint: Joint,
+    readonly field: CushionField,
   ) {
-    const { seamY, seamZ, depth } = joint.front;
-    const p = source.attributes.position;
-    const v = new T.Vector3();
-    const height = Math.max(joint.pivot[1] - seamY, depth * 0.15);
-    for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i).applyMatrix4(rest);
-      const across = T.MathUtils.smoothstep(v.z, seamZ - depth, seamZ);
-      const down = T.MathUtils.smoothstep(joint.pivot[1] - v.y, -height * 0.18, height * 0.44);
-      if (across * down > 0) this.rows.push({ i, weight: across * down });
-    }
+    const p = source.attributes.position,
+      v = v3();
+    for (let i = 0; i < p.count; i++)
+      this.rows.push(field.weights(v.fromBufferAttribute(p, i).applyMatrix4(rest)));
     this.inverse = rest.clone().invert();
     this.geometry = source.clone();
-    // A private buffer also supports interleaved and quantized input meshes.
-    for (const key of ['position', 'normal']) {
-      const input = source.attributes[key];
-      if (!input) continue;
-      const attr = new T.BufferAttribute(new Float32Array(input.count * 3), 3).setUsage(T.DynamicDrawUsage);
-      for (let i = 0; i < input.count; i++) attr.setXYZ(i, input.getX(i), input.getY(i), input.getZ(i));
-      this.geometry.setAttribute(key, attr);
-    }
-  }
-  update(delta: T.Matrix4) {
-    if (this.ready && delta.equals(this.last)) return;
-    this.ready = true;
-    this.last.copy(delta);
-    const local = this.inverse.clone().multiply(delta).multiply(this.rest);
-    const normals = new T.Matrix3().getNormalMatrix(local);
-    const v = new T.Vector3(),
-      moved = new T.Vector3();
-    const src = this.source.attributes,
-      dest = this.geometry.attributes;
-    for (const { i, weight } of this.rows) {
-      v.fromBufferAttribute(src.position, i);
-      v.lerp(moved.copy(v).applyMatrix4(local), weight);
-      dest.position.setXYZ(i, v.x, v.y, v.z);
-      if (src.normal) {
-        v.fromBufferAttribute(src.normal, i);
-        v.lerp(moved.copy(v).applyMatrix3(normals), weight).normalize();
-        dest.normal.setXYZ(i, v.x, v.y, v.z);
+    const position = new T.BufferAttribute(new Float32Array(p.count * 3), 3).setUsage(T.DynamicDrawUsage);
+    for (let i = 0; i < p.count; i++) position.setXYZ(i, p.getX(i), p.getY(i), p.getZ(i));
+    this.geometry.setAttribute('position', position);
+    this.geometry.setAttribute(
+      'normal',
+      new T.BufferAttribute(new Float32Array(p.count * 3), 3).setUsage(T.DynamicDrawUsage),
+    );
+    this.geometry.computeVertexNormals();
+    // Preserve authored smoothing at UV splits when rebuilding the surface normals.
+    const original = source.attributes.normal,
+      n = this.geometry.attributes.normal;
+    this.correction = new Float32Array(p.count * 3);
+    if (original)
+      for (let i = 0; i < p.count; i++) {
+        this.correction[3 * i] = original.getX(i) - n.getX(i);
+        this.correction[3 * i + 1] = original.getY(i) - n.getY(i);
+        this.correction[3 * i + 2] = original.getZ(i) - n.getZ(i);
       }
+  }
+  update(delta: T.Matrix4, back: number, leg: number) {
+    if (back === this.previousBack && leg === this.previousLeg && delta.equals(this.last)) return;
+    this.previousBack = back;
+    this.previousLeg = leg;
+    this.last.copy(delta);
+    const v = v3(),
+      tmp = v3(),
+      p = this.source.attributes.position,
+      dest = this.geometry.attributes;
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(this.rest);
+      this.field.apply(v, this.rows[i], back, leg, delta, tmp).applyMatrix4(this.inverse);
+      dest.position.setXYZ(i, v.x, v.y, v.z);
     }
     dest.position.needsUpdate = true;
-    if (dest.normal) dest.normal.needsUpdate = true;
+    this.geometry.computeVertexNormals();
+    const n = dest.normal;
+    for (let i = 0; i < n.count; i++) {
+      v.fromBufferAttribute(n, i)
+        .add(tmp.fromArray(this.correction, i * 3))
+        .normalize();
+      n.setXYZ(i, v.x, v.y, v.z);
+    }
+    n.needsUpdate = true;
     this.geometry.computeBoundingBox();
     this.geometry.computeBoundingSphere();
   }

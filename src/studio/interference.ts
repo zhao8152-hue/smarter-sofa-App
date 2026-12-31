@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { fraction, jointTransforms, point } from '../lib/rig';
-import type { Joint, Drive, Point } from '../types';
+import type { Joint, Drive, Point, Binding } from '../types';
 import type { Rig } from './binding';
 import { SeatFront } from '../lib/seatFront';
 
@@ -22,18 +22,22 @@ function tree(g: T.BufferGeometry) {
 
 // All other joints are at rest. For a bound parent, test every mesh below
 // that parent against the remaining geometry, including unbound trim.
-export function* sweep(rig: Rig, joint: Joint, drive: Drive, span: number, steps = 40, seat?: string) {
+export function* sweep(rig: Rig, joint: Joint, drive: Drive, span: number, steps = 40, binding?: Binding) {
   const root = rig.nodes.get(joint.node);
   if (!root) throw Error('先绑定待检查的部件');
   const moving = new Map<T.Object3D, string>();
   for (const id of [joint.node, ...Object.values(joint.mechanism?.nodes || {})] as string[])
     rig.nodes.get(id)?.traverse((obj) => moving.set(obj, id));
+  const forBack = joint === binding?.joints.headAngle;
+  const forLeg = joint === binding?.joints.legAngle;
+  const field = binding && (forBack || forLeg) ? rig.field(binding) : undefined;
+  const neutral = new T.Matrix4();
   const meshes = Array.from(rig.surfaces.keys(), (mesh) => {
     const rest = rig.rest.get(mesh).world;
     const source = rig.restGeometry(mesh);
     const bend =
-      joint.front && rig.nodes.get(seat)?.getObjectById(mesh.id)
-        ? new SeatFront(source, rest, joint)
+      field && rig.nodes.get(binding.seat)?.getObjectById(mesh.id)
+        ? new SeatFront(source, rest, field)
         : undefined;
     const g = bend?.geometry ?? source;
     if (!g.boundingBox) g.computeBoundingBox();
@@ -59,7 +63,7 @@ export function* sweep(rig: Rig, joint: Joint, drive: Drive, span: number, steps
     const deltas = jointTransforms(joint, drive, fraction(drive, u, joint) * span, span);
     for (const part of fixed)
       if (part.bend) {
-        part.bend.update(deltas.get(joint.node));
+        part.bend.update(forLeg ? deltas.get(joint.node) : neutral, forBack ? u : 0, forLeg ? u : 0);
         part.box.copy(part.g.boundingBox).applyMatrix4(part.world);
         trees.get(part.g)?.refit();
       }

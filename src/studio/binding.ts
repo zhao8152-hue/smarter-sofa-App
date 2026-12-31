@@ -162,6 +162,12 @@ export function problem(m: ModelConfig, rig: Rig) {
       const label = '座位 ' + (i + 1) + ' · ';
       if (!rig.nodes.has(b.seat) || (b.arm !== '' && !rig.nodes.has(b.arm)))
         return label + '请检查坐垫和扶手绑定';
+      if (
+        b.motion !== undefined &&
+        b.motion !== false &&
+        (!b.motion || !ok(b.motion.slide, 0, 16) || !ok(b.motion.rise, 0, 28) || !ok(b.motion.sink, 0, 20))
+      )
+        return label + '检查坐垫联动参数';
       if (chairs.has(b.seat)) return label + '坐垫已绑定到其他座位';
       chairs.add(b.seat);
       if (![b.cushion, b.top, b.lumbar].every(coords) || !ok(b.width, 1e-8, 1e6))
