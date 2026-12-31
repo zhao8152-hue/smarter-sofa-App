@@ -9,6 +9,7 @@ import { expandWeights, mirrorWeights, suppression, side } from '../src/lib/cush
 import { point, vector, fraction, extension, jointDelta, jointTransforms } from '../src/lib/rig';
 import { problem, profile, loadRig, Rig } from '../src/studio/binding';
 import { sweep } from '../src/studio/interference';
+import { emptyShape, rasterize, sculptTargets } from '../src/studio/smooth';
 import { rim } from '../src/studio/snap';
 import { preset } from '../src/control';
 const fixture = () => loadRig(Uint8Array.from(readFileSync('public/models/sofa_recliner.glb')).buffer);
@@ -340,4 +341,99 @@ test('rim recognition and triangle contact sweep do not mutate live GLB indices'
   assert.ok(last.hits[0].u >= 0.5 && last.hits[0].u <= 0.525);
   assert.deepEqual(indices, a.geometry.index!.array);
   rig.dispose();
+});
+
+test('sculpt preserves slopes, softens dips only in smooth mode and caps displacement', () => {
+  const top = new Float32Array(side * side);
+  const dims = new Vector3(0.6, 0.22, 0.65);
+  const plane = [
+    new Vector3(0, 0.7, 0),
+    new Vector3(1, 0.8, 0),
+    new Vector3(1, 0.92, 1),
+    new Vector3(0, 0.82, 1),
+  ];
+  rasterize(top, plane, [0, 1, 2, 0, 2, 3]);
+  const c = (top.length - 1) / 2;
+  near(top[c], 0.81);
+  assert.deepEqual(sculptTargets(top, emptyShape(), dims, 0.13, 'smooth'), emptyShape());
+  top[c] -= 0.09;
+  top[c + 4] += 0.08;
+  const cuts = sculptTargets(top, emptyShape(), dims, 0.13, 'flatten');
+  assert.equal(cuts[c], 0);
+  assert.ok(cuts[c + 4] < 0 && cuts.every((v) => v <= 0 && v >= -1800));
+  const soft = sculptTargets(top, emptyShape(), dims, 0.13, 'smooth');
+  assert.ok(soft[c] > 0 && soft[c + 4] < 0);
+  assert.deepEqual(sculptTargets(top, cuts, dims, 0.13, 'restore'), emptyShape());
+});
+
+test('static cushion edits survive export, preview, folding and motion off without changing the GLB', async () => {
+  const rig = await fixture();
+  try {
+    const model = structuredClone(sample),
+      b = model.seats[0],
+      leg = b.joints.legAngle;
+    const seat = rig.nodes.get(b.seat) as Mesh,
+      right = rig.nodes.get(model.seats[1].seat) as Mesh;
+    const source = seat.geometry,
+      other = right.geometry,
+      world = rig.rest.get(seat).world;
+    const box = rig.bounds(b.seat),
+      dims = box.getSize(new Vector3());
+    b.joints.legAngle = fromSeatFront(leg, box, rig.bounds(leg.node));
+    const uv = Array.from({ length: source.attributes.position.count }, (_, i) =>
+      new Vector3()
+        .fromBufferAttribute(source.attributes.position, i)
+        .applyMatrix4(world)
+        .sub(box.min)
+        .divide(dims),
+    );
+    const top = new Float32Array(side * side);
+    rasterize(top, uv, source.index?.array);
+    const shape = sculptTargets(top, emptyShape(), dims, 0.17, 'flatten');
+    const poses = model.seats.map(() => preset(model, 'welcome'));
+    rig.pose(model, poses, 0, { seat: b.seat, shape });
+    const preview = seat.geometry.attributes.position.array.slice();
+    rig.pose(model, poses, 0);
+    assert.equal(seat.geometry, source);
+    const edited = structuredClone(model);
+    edited.seats[0].shape = shape;
+    const saved = JSON.parse(JSON.stringify(profile(edited)));
+    assert.equal(problem(saved, rig), problem(model, rig));
+    rig.pose(saved, poses, 0);
+    assert.deepEqual(seat.geometry.attributes.position.array, preview);
+    let moved = 0;
+    for (const deg of [0, 45, 90, 0]) {
+      poses[0].legAngle = deg;
+      rig.pose(model, poses, 0);
+      const before = uv.map((_, i) =>
+        new Vector3().fromBufferAttribute(seat.geometry.attributes.position, i).applyMatrix4(world),
+      );
+      rig.pose(saved, poses, 0);
+      assert.equal(right.geometry, other);
+      const pos = seat.geometry.attributes.position;
+      for (const [i, p] of uv.entries()) {
+        const delta = new Vector3().fromBufferAttribute(pos, i).applyMatrix4(world).sub(before[i]);
+        near(delta.x, 0, 1e-6);
+        near(delta.z, 0, 1e-6);
+        assert.ok(delta.y <= 1e-6);
+        if (p.y <= 0.48) near(delta.y, 0, 1e-6);
+        if (delta.y < -0.002) moved++;
+      }
+      if (!deg) assert.deepEqual(pos.array, preview);
+    }
+    assert.ok(moved > 0);
+    const off = structuredClone(saved);
+    off.seats[0].motion = false;
+    off.seats[0].joints.legAngle = leg;
+    poses[0].legAngle = 90;
+    rig.pose(off, poses, 0);
+    assert.deepEqual(seat.geometry.attributes.position.array, preview);
+    assert.equal(rig.restGeometry(seat), source);
+    saved.seats[0].shape[2] = 1801;
+    assert.match(problem(saved, rig), /平滑/);
+    saved.seats[0].shape = [];
+    assert.match(problem(saved, rig), /平滑/);
+  } finally {
+    rig.dispose();
+  }
 });

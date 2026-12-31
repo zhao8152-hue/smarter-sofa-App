@@ -190,8 +190,8 @@ export class Rig {
     });
     return box.isEmpty() ? undefined : box;
   }
-  field(b: Binding) {
-    if (!cushionSettings(b) && !b.joints.legAngle?.front) return;
+  field(b: Binding, sculpting = false) {
+    if (!sculpting && !b.shape && !cushionSettings(b) && !b.joints.legAngle?.front) return;
     let field = this.fields.get(b);
     if (!field) {
       const box = this.boxOf(b.seat);
@@ -207,7 +207,7 @@ export class Rig {
       state.field.apply(p, state.field.weights(p), state.back, state.leg, state.delta, new T.Vector3());
     return p;
   }
-  pose(model: ModelConfig, poses: Pose[], yaw: number) {
+  pose(model: ModelConfig, poses: Pose[], yaw: number, preview?: { seat: string; shape: number[] }) {
     if (this.fronts.size) this.restoreFronts(model);
     const scale = this.scale * model.zoom;
     this.root.scale.setScalar(scale);
@@ -234,15 +234,22 @@ export class Rig {
           if (k === 'legAngle' && id === j.node) pad = delta;
         }
       }
-      if (!cushionSettings(b)) back = 0;
-      const field = this.field(b);
+      const shape = preview?.seat === b.seat ? preview.shape : b.shape;
+      const field = this.field(b, !!shape);
       if (!field) return;
+      if (!cushionSettings(b)) {
+        back = 0;
+        if (!b.joints.legAngle?.front) {
+          leg = 0;
+          pad = undefined;
+        }
+      }
       const delta = pad ?? new T.Matrix4();
-      if (back || leg) this.cushions.set(b.seat, { field, delta, back, leg });
+      if (back || leg || shape) this.cushions.set(b.seat, { field, delta, back, leg });
       this.nodes.get(b.seat)?.traverse((obj) => {
         if (!(obj instanceof T.Mesh) || !this.rest.has(obj)) return;
         let bend = this.fronts.get(obj);
-        if (!back && !leg) {
+        if (!back && !leg && !shape) {
           if (bend && obj.geometry === bend.geometry) obj.geometry = bend.source;
           return;
         }
@@ -250,7 +257,7 @@ export class Rig {
           bend = new SeatFront(obj.geometry, this.rest.get(obj).world, field);
           this.fronts.set(obj, bend);
         }
-        bend.update(delta, back, leg);
+        bend.update(delta, back, leg, shape);
         obj.geometry = bend.geometry;
       });
     });

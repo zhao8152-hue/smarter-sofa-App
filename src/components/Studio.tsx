@@ -169,7 +169,7 @@ function Preview({
       const [from, to] = range(m, other);
       if (drive) poses[index][other] = from + (to - from) * fraction(drive, u, m.seats[index].joints[other]);
     }
-    rig.pose(m, poses, 0);
+    rig.pose(m, poses, 0, rig.sculptPreview);
     projection.zones = m.seats.map((b) => rig.zones(camera, b));
     projection.refresh?.();
     if (!marker || !pin.current) return;
@@ -426,7 +426,7 @@ export default function Studio({
   useEffect(() => {
     read(initial.bytes).then((r) => {
       const demo = new URLSearchParams(location.search).get('demo');
-      if (!r || initial !== sample || (demo !== 'front' && demo !== 'cushion' && demo !== 'relief')) return;
+      if (!r || initial !== sample || !['front', 'cushion', 'relief', 'smooth'].includes(demo)) return;
       pair(demo === 'cushion');
       const preview = structuredClone(initial);
       for (const b of preview.seats.slice(0, demo === 'cushion' ? 2 : 1)) {
@@ -436,10 +436,11 @@ export default function Studio({
       set(preview);
       page(1);
       focus('legAngle');
-      if (demo === 'relief') turn(-0.67, 0.54);
+      if (demo === 'smooth') turn(-0.46, 0.71);
+      else if (demo === 'relief') turn(-0.67, 0.54);
       else if (demo === 'cushion') turn(-0.65, 0.395);
       else turn(-0.48);
-      seek(demo === 'relief' ? 1 : 0.5);
+      seek(demo === 'smooth' ? 0 : demo === 'relief' ? 1 : 0.5);
     });
     return () => {
       epoch.current++;
@@ -495,19 +496,22 @@ export default function Studio({
     bind,
     rig,
     tab === 1 && !!b.seat && !!joint && (motor === 'headAngle' || motor === 'legAngle'),
-    () => {
+    (sculpt) => {
       play(false);
       setOrbitOnly(false);
       place('pivot');
-      if (!u) seek(0.9);
+      if (!sculpt && !u) seek(0.9);
     },
+    initial === sample && new URLSearchParams(location.search).get('demo') === 'smooth',
   );
   // Comparison affects only the viewport, never the saved/exported profile.
   const shown = useMemo(() => {
-    if (!relief.compare || !b.motion) return m;
-    const motion = { ...b.motion, relief: undefined };
-    return { ...m, seats: m.seats.map((seat, i) => (i === index ? { ...seat, motion } : seat)) };
-  }, [m, index, b, relief.compare]);
+    if (!relief.compare) return m;
+    const original = relief.sculpt
+      ? { ...b, shape: undefined }
+      : { ...b, motion: b.motion && { ...b.motion, relief: undefined } };
+    return { ...m, seats: m.seats.map((seat, i) => (i === index ? original : seat)) };
+  }, [m, index, b, relief.compare, relief.sculpt]);
   const cal = useCalibration({
     m,
     rig,

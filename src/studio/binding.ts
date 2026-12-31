@@ -1,11 +1,12 @@
 import { motion } from '../lib/linkage';
-import { validWeights } from '../lib/cushionWeights';
+import { validWeights, validShape } from '../lib/cushionWeights';
 import * as T from 'three';
 import { motors } from '../models';
 import type { Binding, Joint, ModelConfig, Point } from '../types';
 import { Rig as RuntimeRig, point, type Role, parseScene, keys } from '../lib/rig';
 import { sample } from './catalog';
 export class Rig extends RuntimeRig {
+  sculptPreview?: { seat: string; shape: number[] };
   surfaces = new Map<T.Mesh, string>();
   private boxes = new Map<T.Object3D, T.Box3>();
   constructor(scene: T.Group) {
@@ -28,7 +29,7 @@ export class Rig extends RuntimeRig {
     const box = this.bounds(node);
     if (role === 'arm') return { ...b, arm: node };
     if (!box) {
-      if (role === 'seat') return { ...b, seat: '' };
+      if (role === 'seat') return { ...b, seat: '', shape: undefined };
       const joints = { ...b.joints };
       delete joints[role];
       return { ...b, joints };
@@ -40,6 +41,7 @@ export class Rig extends RuntimeRig {
       return {
         ...b,
         seat: node,
+        shape: b.seat === node ? b.shape : undefined,
         cushion: point(new T.Vector3(c.x, box.max.y, c.z + size.z * 0.18)),
         width: +(size.x * 0.82).toPrecision(6) || b.width,
       };
@@ -173,6 +175,7 @@ export function problem(m: ModelConfig, rig: Rig) {
           !validWeights(b.motion.relief))
       )
         return label + '检查坐垫联动参数';
+      if (!validShape(b.shape)) return label + '坐垫平滑数据无效';
       if (chairs.has(b.seat)) return label + '坐垫已绑定到其他座位';
       chairs.add(b.seat);
       if (![b.cushion, b.top, b.lumbar].every(coords) || !ok(b.width, 1e-8, 1e6))

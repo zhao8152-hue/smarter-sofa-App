@@ -87,6 +87,8 @@ export type Joint = {
 };
 export type CushionMotion = { slide: number; rise: number; sink: number; relief?: 'front' | number[] };
 export type Binding = {
+  // Signed rest-surface offsets in 1/10000ths of cushion height.
+  shape?: number[];
   motion?: CushionMotion | false;
   seat: string;
   arm: string;

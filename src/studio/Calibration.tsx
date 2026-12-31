@@ -3,7 +3,7 @@ import * as T from 'three';
 import { Crosshair, FlipHorizontal2, RotateCcw, ScanLine } from 'lucide-react';
 import type { ModelConfig, Motor, Point, Joint, Mechanism } from '../types';
 import { keys, point, vector } from '../lib/rig';
-import { mirrorWeights } from '../lib/cushionWeights';
+import { mirrorGrid, mirrorWeights } from '../lib/cushionWeights';
 import { axisOf, motion, originOf, type Pin, type PoseSample } from '../lib/linkage';
 import { range } from '../control';
 import { snapHit, snapLabels, type Snap } from './snap';
@@ -217,6 +217,8 @@ export function useCalibration({
         i === mirrorIndex
           ? {
               ...s,
+              shape:
+                (motor === 'headAngle' || motor === 'legAngle') && b.shape ? mirrorGrid(b.shape) : s.shape,
               motion:
                 motor === 'headAngle' || motor === 'legAngle'
                   ? b.motion && { ...b.motion, relief: mirrorWeights(b.motion.relief) }
@@ -623,6 +625,7 @@ export function useCalibration({
                     i === mirrorIndex
                       ? {
                           ...s,
+                          shape: lastMirror.seats[i].shape,
                           motion: lastMirror.seats[i].motion,
                           joints: { ...s.joints, [motor]: lastMirror.seats[i].joints[motor] },
                         }

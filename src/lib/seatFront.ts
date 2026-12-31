@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type { Binding, CushionMotion } from '../types';
-import { suppression } from './cushionWeights';
+import { suppression, sampleGrid, faceWeight } from './cushionWeights';
 
 export const defaultCushion: CushionMotion = { slide: 9, rise: 18, sink: 11 };
 export function cushionSettings(b: Binding) {
@@ -35,6 +35,12 @@ export class CushionField {
     this.seamZ = front?.seamZ ?? Math.min(pad?.max.z ?? box.max.z, box.max.z) - this.size.z * 0.105;
     this.transition = front?.depth ?? this.size.z * 0.24;
   }
+  private offset(p: T.Vector3, shape: number[]) {
+    const x = (p.x - this.box.min.x) / this.size.x,
+      z = (p.z - this.box.min.z) / this.size.z,
+      h = (p.y - this.box.min.y) / this.size.y;
+    return (sampleGrid(shape, x, z) / 10000) * this.size.y * faceWeight(x, h, z);
+  }
   weights(p: T.Vector3) {
     const s = this.size;
     const t = (p.z - this.box.min.z) / s.z;
@@ -55,7 +61,8 @@ export class CushionField {
         : smooth(high - p.y, height * 0.1, height));
     const k = this.profile;
     return {
-      follow: w,
+      follow: this.profile || this.fold ? w : 0,
+      offset: this.binding.shape ? this.offset(p, this.binding.shape) : 0,
       relief: k ? suppression(k.relief, (x + 1) * 0.5, t) * smooth(h, 0.38, 0.78) : 0,
       // For a low hinge, propagate seam displacement upwards without
       // rigidly rotating the whole foam block through the cushion.
@@ -72,7 +79,11 @@ export class CushionField {
     leg: number,
     delta: T.Matrix4,
     tmp: T.Vector3,
+    shape = this.binding.shape,
   ) {
+    // Committed shapes are sampled once per vertex. Only the live Studio
+    // stroke needs a fresh lookup between pointer events.
+    p.y += shape === this.binding.shape ? w.offset : this.offset(p, shape);
     const forward = back + 0.78 * leg - 0.78 * back * leg;
     const lift = leg + 0.62 * back - 0.62 * leg * back;
     const load = back + 0.48 * leg - 0.48 * leg * back;
@@ -133,8 +144,16 @@ export class SeatFront {
         this.correction[3 * i + 2] = original.getZ(i) - n.getZ(i);
       }
   }
-  update(delta: T.Matrix4, back: number, leg: number) {
-    if (back === this.previousBack && leg === this.previousLeg && delta.equals(this.last)) return;
+  private previousShape?: number[];
+  update(delta: T.Matrix4, back: number, leg: number, shape = this.field.binding.shape) {
+    if (
+      shape === this.previousShape &&
+      back === this.previousBack &&
+      leg === this.previousLeg &&
+      delta.equals(this.last)
+    )
+      return;
+    this.previousShape = shape;
     this.previousBack = back;
     this.previousLeg = leg;
     this.last.copy(delta);
@@ -144,7 +163,7 @@ export class SeatFront {
       dest = this.geometry.attributes;
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i).applyMatrix4(this.rest);
-      this.field.apply(v, this.rows[i], back, leg, delta, tmp).applyMatrix4(this.inverse);
+      this.field.apply(v, this.rows[i], back, leg, delta, tmp, shape).applyMatrix4(this.inverse);
       dest.position.setXYZ(i, v.x, v.y, v.z);
     }
     dest.position.needsUpdate = true;
