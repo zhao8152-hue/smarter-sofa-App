@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Vector3, CylinderGeometry, Matrix4, BoxGeometry, Group, Mesh } from 'three';
 import { sample } from '../src/studio/catalog';
-import { example, mirrorJoint } from '../src/studio/mechanics';
+import { example, mirrorJoint, fromSeatFront } from '../src/studio/mechanics';
 import { motion } from '../src/lib/linkage';
 import { point, vector, fraction, extension, jointDelta, jointTransforms } from '../src/lib/rig';
 import { problem, profile, loadRig, Rig } from '../src/studio/binding';
@@ -23,6 +23,54 @@ function model() {
   return m;
 }
 
+test('front fold keeps the upper seat fixed, moves its edge with the pad and restores the original mesh', async () => {
+  const rig = await fixture();
+  try {
+    const m = structuredClone(sample),
+      left = m.seats[0],
+      prev = left.joints.legAngle!;
+    left.joints.legAngle = fromSeatFront(prev, rig.bounds(left.seat)!, rig.bounds(prev.node)!);
+    const saved = JSON.parse(JSON.stringify(profile(m)));
+    const j = saved.seats[0].joints.legAngle;
+    assert.equal(problem(saved, rig), '');
+    assert.ok(j.pivot[1] > prev.pivot[1] + 0.1 && j.pivot[1] < -0.07);
+    const seat = rig.nodes.get(left.seat) as Mesh,
+      right = rig.nodes.get(m.seats[1].seat) as Mesh;
+    const original = seat.geometry,
+      other = right.geometry,
+      source = original.attributes.position;
+    const rest = rig.rest.get(seat)!.world;
+    const poses = m.seats.map(() => preset(m, 'welcome'));
+    const vertices = Array.from({ length: source.count }, (_, i) =>
+      new Vector3().fromBufferAttribute(source, i).applyMatrix4(rest),
+    );
+    const seam = vertices
+      .map((p, i) => ({ p, i }))
+      .filter(({ p }) => p.y <= j.front.seamY && p.z >= j.front.seamZ);
+    const top = vertices.map((p, i) => ({ p, i })).filter(({ p }) => p.y > -0.08 || p.z < 0.15);
+    assert.ok(seam.length > 8 && top.length > 100);
+    for (let angle = 0; angle <= 90; angle += 3) {
+      poses[0].legAngle = angle;
+      rig.pose(saved, poses, 0.25);
+      const delta = jointDelta(j, m.drives.legAngle!, angle, 90);
+      const at = (i: number) =>
+        new Vector3().fromBufferAttribute(seat.geometry.attributes.position, i).applyMatrix4(rest);
+      for (const { p, i } of seam) near(at(i).distanceTo(p.clone().applyMatrix4(delta)), 0, 2e-6);
+      for (const { p, i } of top) near(at(i).distanceTo(p), 0, 2e-6);
+      assert.equal(right.geometry, other);
+      near(vector(j.pivot).applyMatrix4(delta).distanceTo(vector(j.pivot)), 0);
+    }
+    poses[0].legAngle = 0;
+    rig.pose(saved, poses, 0);
+    assert.equal(seat.geometry, original);
+    poses[0].legAngle = 50;
+    rig.pose(saved, poses, 0);
+    rig.pose(sample, poses, 0);
+    assert.equal(seat.geometry, original);
+  } finally {
+    rig.dispose();
+  }
+});
 test('1001 poses preserve actuator distance, lengths, plate attachments and both drive mappings', () => {
   const m = model();
   for (const k of ['legAngle', 'headAngle'] as const) {

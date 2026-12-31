@@ -178,6 +178,16 @@ export function problem(m: ModelConfig, rig: Rig) {
           return label + '检查' + keys[k] + '转轴';
         if (j.direction !== undefined && (!coords(j.direction) || Math.hypot(...j.direction) < 1e-8))
           return label + keys[k] + '定轴两点不能重合';
+        if (
+          j.front &&
+          (k !== 'legAngle' ||
+            j.mechanism ||
+            !ok(j.front.seamY, -1e6, 1e6) ||
+            !ok(j.front.seamZ, -1e6, 1e6) ||
+            !ok(j.front.depth, 1e-8, 1e6) ||
+            j.pivot[1] <= j.front.seamY)
+        )
+          return label + '请将腿托起翻轴放在坐垫前沿、腿托接缝上方';
         if (j.mechanism) {
           const p = j.mechanism;
           if (

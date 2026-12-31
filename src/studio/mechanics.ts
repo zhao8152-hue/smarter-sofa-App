@@ -11,6 +11,24 @@ export const pinNames = {
   e: '推杆固定端',
   f: '推杆活动端',
 };
+// Estimate the upper roll from the rest bounds, preserving the original
+// GLB coordinate scale. The operator can then pick the exact hinge line.
+export function fromSeatFront(j: Joint, seat: import('three').Box3, pad: import('three').Box3): Joint {
+  const lip = seat.max.y - pad.max.y;
+  const depth = seat.max.z - seat.min.z;
+  if (!(lip > 0 && depth > 0 && pad.max.z > seat.min.z && seat.max.z > pad.min.z))
+    throw Error('请检查坐垫与腿托的绑定，需使用收起姿态、Y 向上、Z 向前的模型。');
+  const z = Math.min(seat.max.z, pad.max.z);
+  return {
+    node: j.node,
+    grip: j.grip,
+    axis: 'x',
+    reverse: true,
+    travel: [0, 0, 0],
+    pivot: point(new Vector3((pad.min.x + pad.max.x) / 2, seat.max.y - lip * 0.28, z - lip * 0.18)),
+    front: { seamY: pad.max.y, seamZ: z - lip * 0.39, depth: Math.min(lip * 0.87, depth * 0.32) },
+  };
+}
 // Illustrative cradle in a transverse plane. Scale it to the configured
 // stroke, then fit F's radius to give the requested change of pin distance.
 export function example(

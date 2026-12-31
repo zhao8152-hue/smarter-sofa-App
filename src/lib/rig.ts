@@ -1,4 +1,5 @@
 import { axisOf, motion } from './linkage';
+import { SeatFront } from './seatFront';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { motors } from '../models';
@@ -120,6 +121,24 @@ export async function parseScene(bytes: ArrayBuffer, identify?: (mesh: T.Mesh, k
   return gltf.scene;
 }
 export class Rig {
+  private fronts = new Map<T.Mesh, SeatFront>();
+  restGeometry(mesh: T.Mesh) {
+    return this.fronts.get(mesh)?.source ?? mesh.geometry;
+  }
+  private restoreFronts(model?: ModelConfig) {
+    for (const [mesh, bend] of this.fronts) {
+      if (
+        model?.drives.legAngle &&
+        model.seats.some(
+          (b) => b.joints.legAngle === bend.joint && this.nodes.get(b.seat)?.getObjectById(mesh.id),
+        )
+      )
+        continue;
+      if (mesh.geometry === bend.geometry) mesh.geometry = bend.source;
+      bend.geometry.dispose();
+      this.fronts.delete(mesh);
+    }
+  }
   root = new T.Group();
   offset = new T.Group();
   nodes = new Map<string, T.Object3D>();
@@ -160,6 +179,7 @@ export class Rig {
     this.offset.position.set(-center.x, -box.min.y, -center.z);
   }
   pose(model: ModelConfig, poses: Pose[], yaw: number) {
+    if (this.fronts.size) this.restoreFronts(model);
     const scale = this.scale * model.zoom;
     this.root.scale.setScalar(scale);
     this.root.rotation.y = yaw;
@@ -175,6 +195,22 @@ export class Rig {
           const node = this.nodes.get(id),
             r = this.rest.get(node);
           if (r) node.matrix.copy(r.inv).multiply(delta).multiply(r.parent).multiply(r.local);
+          if (k === 'legAngle' && j.front && id === j.node) {
+            this.nodes.get(b.seat)?.traverse((obj) => {
+              if (!(obj instanceof T.Mesh) || !this.rest.has(obj)) return;
+              let bend = this.fronts.get(obj);
+              if (poses[i][k] === min) {
+                if (bend && obj.geometry === bend.geometry) obj.geometry = bend.source;
+                return;
+              }
+              if (!bend) {
+                bend = new SeatFront(obj.geometry, this.rest.get(obj).world, j);
+                this.fronts.set(obj, bend);
+              }
+              bend.update(delta);
+              obj.geometry = bend.geometry;
+            });
+          }
         }
       }
     });
@@ -209,6 +245,7 @@ export class Rig {
     };
   }
   dispose() {
+    this.restoreFronts();
     const mats = new Set<T.Material>(),
       textures = new Set<T.Texture>();
     this.scene.traverse((obj: T.Mesh) => {

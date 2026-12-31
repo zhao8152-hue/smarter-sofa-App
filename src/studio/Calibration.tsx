@@ -6,7 +6,7 @@ import { keys, point, vector } from '../lib/rig';
 import { axisOf, motion, originOf, type Pin, type PoseSample } from '../lib/linkage';
 import { range } from '../control';
 import { snapHit, snapLabels, type Snap } from './snap';
-import { example, mirrorJoint, pinNames } from './mechanics';
+import { example, mirrorJoint, pinNames, fromSeatFront } from './mechanics';
 import type { Rig } from './binding';
 import { sweep, type Contact } from './interference';
 import './calibration.css';
@@ -96,7 +96,11 @@ export function useCalibration({
   const [lastMirror, remember] = useState<ModelConfig>();
   const [showLinks, toggle] = useState(true);
   const [cutaway, hide] = useState(false);
-  const cut = active && !!mech && cutaway;
+  const cut = active && (!!mech || !!j?.front) && cutaway;
+  const previousLeg = useRef(new Map<number, Joint>());
+  useEffect(() => {
+    previousLeg.current.clear();
+  }, [rig]);
   const arms = m.seats
     .map((s) => s.arm)
     .filter(Boolean)
@@ -130,7 +134,7 @@ export function useCalibration({
   useEffect(() => {
     pick(false);
     highlight(undefined);
-  }, [active, motor, index, mark, m]);
+  }, [active, motor, index, m]);
   useEffect(() => {
     remember(undefined);
   }, [rig, index, motor]);
@@ -170,10 +174,28 @@ export function useCalibration({
       toggle(true);
     }
     change({
+      front: undefined,
       mechanism: mode
         ? example(j, mode, d.stroke, max - min, mech?.units ?? 1000, motor === 'legAngle')
         : undefined,
     });
+  }
+  function frontMode() {
+    const seat = rig?.bounds(b.seat),
+      pad = rig?.bounds(j.node);
+    if (!seat || !pad) {
+      say('请先分别绑定本座的坐垫和腿托');
+      return;
+    }
+    try {
+      const next = fromSeatFront(j, seat, pad);
+      if (!j.front) previousLeg.current.set(index, j);
+      select('pivot');
+      setSnap('surface');
+      change({ ...next, mechanism: undefined, direction: undefined });
+    } catch (e) {
+      say((e as Error).message);
+    }
   }
   const fit = useMemo(() => {
     if (!path) return [];
@@ -228,6 +250,14 @@ export function useCalibration({
       return { dx, dy };
     });
     if (j && !fx) {
+      if (j.front) {
+        const center = vector(origin);
+        const half = rig.bounds(j.node).getSize(new T.Vector3()).x * 0.46;
+        const edge = (v: number) => project(center.clone().addScaledVector(axis, v * half));
+        const a = edge(-1),
+          b = edge(1);
+        svg.querySelector('.cal-fold')?.setAttribute('d', 'M' + a.x + ',' + a.y + ' L' + b.x + ',' + b.y);
+      }
       const line = svg.querySelector('.cal-spindle');
       const base = project(vector(origin)),
         tip = project(vector(axisTip));
@@ -285,7 +315,11 @@ export function useCalibration({
               ))}
             </g>
           )}
-          <path className="cal-spindle" />
+          {j.front ? (
+            <path className="cal-fold" stroke="#ffb75e" strokeWidth={2.5} strokeDasharray="7 4" />
+          ) : (
+            <path className="cal-spindle" />
+          )}
           <circle className="cal-tip" r="5" onClick={() => select('axisEnd')} />
         </>
       )}
@@ -344,6 +378,10 @@ export function useCalibration({
             say('未拾取到模型，请调整视角再点选');
             return;
           }
+          if (j?.front && mark === 'pivot' && !rig.nodes.get(b.seat)?.getObjectById(hit.object.id)) {
+            say('请点击当前座位的坐垫前沿，避开腿托和扶手');
+            return;
+          }
           const p = snapHit(rig, hit, snap, camera, w, h);
           if (!p) {
             say('未识别到圆环，请点选圆孔边缘或换用顶点');
@@ -359,7 +397,7 @@ export function useCalibration({
     j && d ? (
       <>
         <div className="st-roles cal-modes">
-          <button aria-pressed={!mech} onClick={() => setMode()}>
+          <button aria-pressed={!mech && !j.front} onClick={() => setMode()}>
             转轴平移
           </button>
           <button
@@ -378,7 +416,56 @@ export function useCalibration({
           >
             四连杆
           </button>
+          {motor === 'legAngle' && (
+            <button
+              aria-pressed={!!j.front}
+              onClick={() => {
+                if (!j.front) frontMode();
+              }}
+            >
+              前沿起翻
+            </button>
+          )}
         </div>
+        {j.front && (
+          <>
+            <p className="st-hint">
+              橙色虚线是起翻轴。下部软包随腿托抬起，坐面保持固定。用底部滑杆预览，或在坐垫前沿点选新位置。
+            </p>
+            <div className="st-roles cal-options">
+              <button
+                aria-pressed={picking && mark === 'pivot'}
+                onClick={() => {
+                  stop();
+                  place('pivot');
+                  setSnap('surface');
+                  pick(!(picking && mark === 'pivot'));
+                }}
+              >
+                {picking && mark === 'pivot' ? '取消选点' : '点选起翻位置'}
+              </button>
+              <button onClick={frontMode}>重置前沿</button>
+              {arms && (
+                <button aria-pressed={cutaway} onClick={() => hide(!cutaway)}>
+                  {cutaway ? '显示扶手' : '隐藏扶手'}
+                </button>
+              )}
+            </div>
+            {previousLeg.current.has(index) && (
+              <button
+                className="st-link"
+                onClick={() => {
+                  const old = previousLeg.current.get(index);
+                  select('pivot');
+                  change({ front: undefined, mechanism: undefined, direction: undefined, ...old });
+                  previousLeg.current.delete(index);
+                }}
+              >
+                恢复切换前的腿托设置
+              </button>
+            )}
+          </>
+        )}
         {mech && (
           <>
             <div className="cal-head">
@@ -537,6 +624,7 @@ export function useCalibration({
       )}
       <Scan
         rig={rig}
+        seat={b.seat}
         joint={j}
         drive={d}
         span={max - min}
@@ -567,6 +655,7 @@ export function useCalibration({
 
 function Scan({
   rig,
+  seat,
   joint,
   drive,
   span,
@@ -574,6 +663,7 @@ function Scan({
   jump,
 }: {
   rig: Rig;
+  seat: string;
   joint: Joint;
   drive: ModelConfig['drives']['legAngle'];
   span: number;
@@ -589,7 +679,7 @@ function Scan({
     warn('');
     run(false);
     return () => cancelAnimationFrame(frame.current);
-  }, [rig, joint, drive, span]);
+  }, [rig, joint, drive, span, seat]);
   function scan() {
     if (busy) {
       cancelAnimationFrame(frame.current);
@@ -599,7 +689,7 @@ function Scan({
     }
     run(true);
     warn('');
-    const cursor = sweep(rig, joint, drive, span);
+    const cursor = sweep(rig, joint, drive, span, 40, seat);
     function step() {
       try {
         const item = cursor.next();

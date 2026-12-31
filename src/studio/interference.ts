@@ -3,6 +3,7 @@ import { MeshBVH } from 'three-mesh-bvh';
 import { fraction, jointTransforms, point } from '../lib/rig';
 import type { Joint, Drive, Point } from '../types';
 import type { Rig } from './binding';
+import { SeatFront } from '../lib/seatFront';
 
 export type Contact = { name: string; u: number; location: Point };
 const trees = new WeakMap<T.BufferGeometry, MeshBVH>();
@@ -21,19 +22,25 @@ function tree(g: T.BufferGeometry) {
 
 // All other joints are at rest. For a bound parent, test every mesh below
 // that parent against the remaining geometry, including unbound trim.
-export function* sweep(rig: Rig, joint: Joint, drive: Drive, span: number, steps = 40) {
+export function* sweep(rig: Rig, joint: Joint, drive: Drive, span: number, steps = 40, seat?: string) {
   const root = rig.nodes.get(joint.node);
   if (!root) throw Error('先绑定待检查的部件');
   const moving = new Map<T.Object3D, string>();
   for (const id of [joint.node, ...Object.values(joint.mechanism?.nodes || {})] as string[])
     rig.nodes.get(id)?.traverse((obj) => moving.set(obj, id));
   const meshes = Array.from(rig.surfaces.keys(), (mesh) => {
-    const g = mesh.geometry;
-    if (!g.boundingBox) g.computeBoundingBox();
     const rest = rig.rest.get(mesh).world;
+    const source = rig.restGeometry(mesh);
+    const bend =
+      joint.front && rig.nodes.get(seat)?.getObjectById(mesh.id)
+        ? new SeatFront(source, rest, joint)
+        : undefined;
+    const g = bend?.geometry ?? source;
+    if (!g.boundingBox) g.computeBoundingBox();
     return {
       mesh,
       g,
+      bend,
       rest,
       owner: moving.get(mesh),
       box: g.boundingBox.clone().applyMatrix4(rest),
@@ -50,6 +57,12 @@ export function* sweep(rig: Rig, joint: Joint, drive: Drive, span: number, steps
   for (let i = 0; i <= steps; i++) {
     const u = i / steps;
     const deltas = jointTransforms(joint, drive, fraction(drive, u, joint) * span, span);
+    for (const part of fixed)
+      if (part.bend) {
+        part.bend.update(deltas.get(joint.node));
+        part.box.copy(part.g.boundingBox).applyMatrix4(part.world);
+        trees.get(part.g)?.refit();
+      }
     for (const part of parts) {
       part.world = deltas.get(part.owner).clone().multiply(part.rest);
       part.box.copy(part.g.boundingBox).applyMatrix4(part.world);

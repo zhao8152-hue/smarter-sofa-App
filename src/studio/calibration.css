@@ -68,6 +68,9 @@
 .studio .cal-modes button {
   padding: 0 2px;
 }
+.studio .cal-modes:has(button:nth-child(4)) button {
+  min-width: 40%;
+}
 .cal-sketch {
   background-color: #191b1d;
   border: 1px solid #383b3e;

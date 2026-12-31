@@ -82,6 +82,8 @@ export type Joint = {
   travel: Point;
   direction?: Point;
   mechanism?: Mechanism;
+  // The lower edge of the upholstered seat front follows the legrest.
+  front?: { seamY: number; seamZ: number; depth: number };
 };
 export type Binding = {
   seat: string;

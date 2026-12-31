@@ -37,6 +37,7 @@ import {
   Focus,
 } from 'lucide-react';
 import { sample, sampleUrl } from '../studio/catalog';
+import { fromSeatFront } from '../studio/mechanics';
 import { loadRig, newProduct, problem, profile, type Rig } from '../studio/binding';
 import { motors } from '../models';
 import type { Binding, Joint, ModelConfig, Motor, Point } from '../types';
@@ -72,7 +73,7 @@ type Surface = {
   u: number;
   marker?: Marker;
   diagram?: Diagram;
-  capture?: ReturnType<typeof useCalibration>['capture'];
+  capture: React.RefObject<ReturnType<typeof useCalibration>['capture']>;
   pick?: (id: string) => void;
   pickSource?: (mesh: number) => void;
   projection: Projection;
@@ -103,12 +104,11 @@ function Preview({
   const { invalidate, camera, size, gl } = useThree();
   // Resolve hits against the active rig after imports, undo and repeated splits.
   useLayoutEffect(() => {
-    if (!capture && !pick && !pickSource) return;
     const canvas = gl.domElement,
       ray = new T.Raycaster();
     const surfaces = [...rig.surfaces.keys()];
     function hit(e: PointerEvent) {
-      if (e.button !== 0 || !e.isPrimary) return;
+      if ((!capture.current && !pick && !pickSource) || e.button !== 0 || !e.isPrimary) return;
       const rect = canvas.getBoundingClientRect();
       ray.setFromCamera(
         new T.Vector2(
@@ -121,7 +121,7 @@ function Preview({
         for (let obj = hit.object; obj; obj = obj.parent) if (!obj.visible) return false;
         return true;
       });
-      if (capture) return capture(hit, camera, rect.width, rect.height);
+      if (capture.current) return capture.current(hit, camera, rect.width, rect.height);
       const mesh = hit?.object as T.Mesh | undefined;
       if (!mesh) return;
       const key = rig.surfaces.get(mesh);
@@ -393,7 +393,18 @@ export default function Studio({
     }
   }
   useEffect(() => {
-    read(initial.bytes);
+    read(initial.bytes).then((r) => {
+      if (!r || initial !== sample || new URLSearchParams(location.search).get('demo') !== 'front') return;
+      const preview = structuredClone(initial),
+        left = preview.seats[0];
+      const leg = left.joints.legAngle;
+      left.joints.legAngle = fromSeatFront(leg, r.bounds(left.seat), r.bounds(leg.node));
+      set(preview);
+      page(1);
+      focus('legAngle');
+      turn(-0.48);
+      seek(0.5);
+    });
     return () => {
       epoch.current++;
     };
@@ -460,6 +471,11 @@ export default function Studio({
     say,
   });
   const { marker, move } = cal;
+  // A tap on the model can arrive before R3F has committed the new tool.
+  const capture = useRef(cal.capture);
+  useLayoutEffect(() => {
+    capture.current = cal.capture;
+  }, [cal.capture]);
   const test = useMemo(() => {
     const state = createState(m);
     seatList(state).forEach((seat, i) => {
@@ -642,7 +658,7 @@ export default function Studio({
                   >
                     <Preview
                       tag={tag}
-                      capture={cal.capture}
+                      capture={capture}
                       diagram={cal.diagram}
                       grid={grid}
                       {...{ m, index, yaw, motor, u, marker, drag, pin, projection }}
@@ -668,7 +684,7 @@ export default function Studio({
                 <button
                   ref={pin}
                   style={
-                    cal.picking || (u > 0 && joint?.mechanism)
+                    cal.picking || (u > 0 && (joint?.mechanism || joint?.front))
                       ? { pointerEvents: 'none', opacity: 0 }
                       : undefined
                   }
